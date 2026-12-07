@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>심판 : THE REFEREE</title>
+<link rel="stylesheet" href="referee.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">심판 <small>THE REFEREE</small></div>
+    <div id="scoreboard">
+      <span class="team a"><i></i><b id="nameA">홈</b></span>
+      <span id="score">0 : 0</span>
+      <span class="team b"><b id="nameB">원정</b><i></i></span>
+      <span id="clock">00:00</span>
+    </div>
+    <div id="meters">
+      <div class="meter" title="정확하게 판정한 비율"><label>정확도</label><div class="bar"><span id="mAcc"></span></div><em id="vAcc">-</em></div>
+      <div class="meter" title="관중의 흥분도. 화끈한 판정과 득점에 오릅니다"><label>관중 열기</label><div class="bar"><span id="mHype"></span></div><em id="vHype">0</em></div>
+      <div class="meter danger" title="100이 되면 승부조작 조사가 시작됩니다"><label>의심도</label><div class="bar"><span id="mSus"></span></div><em id="vSus">0</em></div>
+      <div class="money" title="받은 돈"><label>뒷돈</label><em id="vMoney">0원</em></div>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="field"></canvas>
+    <div id="feed"></div>
+
+    <section id="rules" class="panel">
+      <button id="rulesToggle" title="규칙 접기/펴기">경기 규칙 <span id="rulesSport"></span><i>▾</i></button>
+      <div id="rulesBody"></div>
+    </section>
+
+    <section id="decision" class="panel hidden">
+      <div class="dhead">
+        <span class="whistle">삑!</span>
+        <b id="dTitle"></b>
+        <span id="dTimer"></span>
+      </div>
+      <p id="dDesc"></p>
+      <canvas id="clue" width="300" height="170"></canvas>
+      <p id="dReplay" class="hidden"></p>
+      <div id="dOptions"></div>
+      <button id="dReplayBtn">비디오 판독 (R) · <span id="replaysLeft">2</span>회 남음</button>
+    </section>
+
+    <section id="offer" class="panel hidden">
+      <div class="dhead"><b>은밀한 제안</b></div>
+      <p id="offerText"></p>
+      <div class="row">
+        <button id="offerYes" class="bad">받는다</button>
+        <button id="offerNo">거절한다</button>
+      </div>
+    </section>
+
+    <section id="menu" class="overlay">
+      <div class="card">
+        <h1>심판</h1>
+        <p class="sub">선수들은 AI가 뜁니다. 당신은 판정만 합니다.<br>공정하면 관중이 지루해하고, 한쪽 편을 들면 경기가 뜨거워지지만 들킬 수 있습니다.</p>
+        <h3>종목 선택</h3>
+        <div id="sportPick"></div>
+        <button id="startBtn" class="primary">경기 시작</button>
+        <p class="hint">판정: 숫자 키 1·2·3 · 비디오 판독: R · 규칙은 왼쪽 아래에서 확인하세요</p>
+      </div>
+    </section>
+
+    <section id="result" class="overlay hidden">
+      <div class="card">
+        <h1 id="rTitle"></h1>
+        <p id="rSub" class="sub"></p>
+        <div id="rStats"></div>
+        <button id="againBtn" class="primary">다시 하기</button>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="sports.js"></script>
+<script src="incidents.js"></script>
+<script src="referee.js"></script>
+</body>
+</html>

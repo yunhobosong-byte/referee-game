@@ -1,0 +1,534 @@
+// 심판 : 메인 루프, 경기 시뮬레이션, 판정 처리, UI.
+'use strict';
+
+const $ = id => document.getElementById(id);
+const cv = $('field'), ctx = cv.getContext('2d');
+const clueCv = $('clue'), cctx = clueCv.getContext('2d');
+
+const DECIDE_TIME = 9;
+const BRIBES = [{ at: 0.3, amount: 3000, advance: 1000 }, { at: 0.62, amount: 5000, advance: 1500 }];
+
+let sportId = 'soccer';
+let G = null;
+let lastT = 0;
+
+// ---------------- 경기 상태 ----------------
+function newGame(id) {
+  const s = SPORTS[id];
+  const g = {
+    sport: s, t: 0, mode: 'play', score: { A: 0, B: 0 }, cards: { A: 0, B: 0 },
+    players: [], ball: { x: 0.5, y: 0.5, fly: null, h: 0 }, holder: null, poss: 'A', touches: 0,
+    actT: 1, nextInc: rnd(5, 8), lastInc: null, inc: null, decideT: 0, clueT: 0,
+    replays: 2, stats: { calls: 0, correct: 0, wrong: 0, wrongFor: { A: 0, B: 0 }, timeouts: 0 },
+    hype: 30, hypeSum: 0, sus: 0, money: 0, bribes: [], offerIdx: 0, offer: null,
+    bubbles: [], ref: { x: 0.5, y: 0.6 }, ended: false
+  };
+  for (const team of ['A', 'B']) {
+    s.formation.forEach((f, i) => {
+      const hx = team === 'A' ? f[0] : 1 - f[0], hy = team === 'A' ? f[1] : 1 - f[1];
+      g.players.push({ team, i, num: i + 1, hx, hy, x: hx, y: hy });
+    });
+  }
+  Object.assign(g, API);
+  g.kickoff(chance(0.5) ? 'A' : 'B');
+  return g;
+}
+
+const API = {
+  opp(t) { return t === 'A' ? 'B' : 'A'; },
+  teamName(t) { return this.sport.teams[t === 'A' ? 0 : 1]; },
+  teamPlayers(t) { return this.players.filter(p => p.team === t); },
+  nearest(team, x, y, except) {
+    let best = null, bd = 1e9;
+    for (const p of this.teamPlayers(team)) {
+      if (p === except) continue;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  },
+  give(p) { this.holder = p; this.poss = p.team; this.ball.fly = null; this.ball.x = p.x; this.ball.y = p.y; this.actT = rnd(...this.sport.passTime); },
+  kickoff(team) {
+    for (const p of this.players) { p.x = p.hx; p.y = p.hy; }
+    this.touches = 0;
+    if (this.sport.kind === 'net') {
+      const server = this.teamPlayers(team)[4];
+      server.x = team === 'A' ? -0.04 : 1.04; server.y = team === 'A' ? 0.82 : 0.18;
+      this.give(server); this.touches = 2; this.serving = true;
+    } else if (this.sport.id === 'basketball') {
+      const p = this.teamPlayers(team)[0];
+      p.x = team === 'A' ? 0.03 : 0.97; p.y = 0.62;
+      this.give(p);
+    } else {
+      const p = this.teamPlayers(team)[6];
+      p.x = 0.5; p.y = 0.5; this.give(p);
+    }
+  },
+  feed(txt, cls) {
+    const d = document.createElement('div'); d.textContent = txt; if (cls) d.className = cls;
+    $('feed').prepend(d);
+    while ($('feed').children.length > 6) $('feed').lastChild.remove();
+    setTimeout(() => d.remove(), 9000);
+  },
+  addHype(n) { this.hype = Math.max(0, Math.min(100, this.hype + n)); },
+  say(p, text) { if (p) this.bubbles.push({ p, text, life: 2.6 }); },
+  // ---- 판정 결과 처리 (incidents.js에서 사용) ----
+  goal(team, n, msg) {
+    this.score[team] += n;
+    this.feed(`${this.teamName(team)} ${msg || '득점!'}  (+${n})`, 'goal');
+    this.addHype(this.sport.id === 'soccer' ? 22 : 6);
+    this.kickoff(this.opp(team));
+  },
+  point(team, msg) {
+    this.score[team] += 1;
+    this.feed(`${this.teamName(team)} 득점 — ${msg}`, 'goal');
+    this.addHype(5);
+    this.kickoff(team);
+  },
+  turnover(team, msg) {
+    if (msg) this.feed(msg);
+    this.give(this.nearest(team, this.ball.x, this.ball.y));
+  },
+  keep(team, msg) { if (msg) this.feed(msg); if (!this.holder || this.holder.team !== team) this.give(this.nearest(team, this.ball.x, this.ball.y)); },
+  setPiece(team, prob, name) {
+    this.addHype(name === '페널티킥' ? 12 : 4);
+    if (chance(prob)) this.goal(team, 1, name + ' 성공!');
+    else { this.feed(`${this.teamName(team)} ${name} 실패`); this.kickoffGoalKick(this.opp(team)); }
+  },
+  kickoffGoalKick(team) { this.give(this.teamPlayers(team)[0]); },
+  card(team) { this.cards[team]++; this.addHype(8); this.feed(`🟨 ${this.teamName(team)} 옐로카드`, 'bad'); },
+  freeThrows(team, n) {
+    let made = 0; for (let i = 0; i < n; i++) if (chance(0.75)) made++;
+    this.score[team] += made; this.addHype(4);
+    this.feed(`${this.teamName(team)} 자유투 ${n}개 중 ${made}개 성공`, made ? 'goal' : '');
+    this.kickoff(this.opp(team));
+  },
+  shotNow(team, prob, pts) {
+    if (chance(prob)) this.goal(team, pts, pts === 3 ? '3점슛 성공!' : '슛 성공!');
+    else this.turnover(this.opp(team), '슛 실패, 리바운드');
+  }
+};
+
+// ---------------- 시뮬레이션 ----------------
+function fly(g, x1, y1, dur, arc, then) {
+  g.holder = null;
+  g.ball.fly = { x0: g.ball.x, y0: g.ball.y, x1, y1, t: 0, dur, arc, then };
+}
+
+function simInvasion(g, dt) {
+  const s = g.sport;
+  const shift = s.attackShift || 0.15;
+  for (const p of g.players) {
+    const dir = p.team === 'A' ? 1 : -1;
+    const attacking = p.team === g.poss;
+    let tx = p.hx + (attacking ? shift * dir : -0.04 * dir);
+    let ty = p.hy + (g.ball.y - 0.5) * 0.35;
+    if (s.id === 'soccer' && p.i === 0) { tx = p.hx; ty = 0.5 + (g.ball.y - 0.5) * 0.2; }
+    if (p === g.holder) { const goal = s.goalPos(p.team); tx = goal[0] - dir * 0.06; ty = lerp(p.y, goal[1], 0.3); }
+    p.tx = tx; p.ty = ty;
+  }
+  // 가장 가까운 수비수가 공을 압박
+  const chaser = g.nearest(g.opp(g.poss), g.ball.x, g.ball.y);
+  if (chaser) { chaser.tx = g.ball.x; chaser.ty = g.ball.y; }
+  moveAll(g, dt, s.speed);
+
+  if (g.ball.fly) return;
+  const h = g.holder;
+  if (!h) return;
+  g.ball.x = h.x + (h.team === 'A' ? 0.008 : -0.008); g.ball.y = h.y;
+  g.actT -= dt;
+  if (g.actT > 0) return;
+  const goal = s.goalPos(h.team);
+  const dist = Math.hypot(goal[0] - h.x, (goal[1] - h.y) / s.aspect);
+  if (dist < s.shootRange && chance(0.55)) {
+    const three = s.id === 'basketball' && dist > 0.24;
+    const prob = three ? 0.36 : s.shotProb;
+    const team = h.team;
+    fly(g, goal[0], goal[1] + rnd(-0.03, 0.03), 0.6, s.id === 'basketball' ? 0.12 : 0.02, () => {
+      if (chance(prob)) g.goal(team, three ? 3 : s.shotPoints, three ? '3점슛 성공!' : (s.id === 'soccer' ? '골!!' : '슛 성공'));
+      else {
+        g.feed(`${g.teamName(team)} 슛이 빗나감`);
+        g.addHype(2);
+        const rebT = s.id === 'basketball' && chance(0.3) ? team : g.opp(team);
+        g.give(g.nearest(rebT, g.ball.x, g.ball.y));
+      }
+    });
+    return;
+  }
+  // 패스: 앞쪽 동료일수록 잘 고른다
+  const mates = g.teamPlayers(h.team).filter(p => p !== h);
+  const dir = h.team === 'A' ? 1 : -1;
+  mates.forEach(m => { m.rank = m.x * dir + rnd(-0.15, 0.15); });
+  mates.sort((a, b) => b.rank - a.rank);
+  const target = mates[Math.floor(Math.random() * Math.min(3, mates.length))];
+  const intercept = chance(0.13);
+  const team = h.team;
+  fly(g, target.x, target.y, 0.45, 0, () => {
+    if (intercept) { g.give(g.nearest(g.opp(team), g.ball.x, g.ball.y)); }
+    else g.give(target);
+  });
+}
+
+function simNet(g, dt) {
+  const s = g.sport;
+  for (const p of g.players) {
+    p.tx = p.hx; p.ty = p.hy;
+    if (g.ball.fly && g.ball.fly.receiver === p) { p.tx = g.ball.fly.x1; p.ty = g.ball.fly.y1; }
+  }
+  moveAll(g, dt, s.speed, g.holder && g.serving ? g.holder : null);
+  if (g.ball.fly) return;
+  const h = g.holder; if (!h) return;
+  g.ball.x = h.x; g.ball.y = h.y;
+  g.actT -= dt; if (g.actT > 0) return;
+  const team = h.team, other = g.opp(team);
+  if (g.touches < 2) {
+    g.touches++;
+    const mates = g.teamPlayers(team).filter(p => p !== h);
+    const target = g.touches === 1 ? mates.find(p => p.i === 1) || mates[0] : pick(mates.filter(p => p.i < 3));
+    fly(g, target.x, target.y, 0.55, 0.1, () => { g.give(target); g.actT = rnd(0.3, 0.6); });
+    return;
+  }
+  // 공격 / 서브: 상대 코트로
+  const serve = g.serving; g.serving = false;
+  const tx = team === 'A' ? rnd(0.58, 0.96) : rnd(0.04, 0.42), ty = rnd(0.06, 0.94);
+  const recv = g.nearest(other, tx, ty);
+  g.ball.fly = null;
+  fly(g, tx, ty, serve ? 0.9 : 0.5, serve ? 0.12 : 0.05, () => {
+    const r = Math.random();
+    const recvProb = serve ? 0.82 : 0.62;
+    if (r < recvProb) { g.touches = 0; g.give(recv); g.actT = rnd(0.25, 0.45); }
+    else if (r < recvProb + 0.07) g.point(other, serve ? '서브 범실' : '공격 범실');
+    else g.point(team, serve ? '서브 에이스!' : '스파이크 득점!');
+  });
+  g.ball.fly.receiver = recv;
+}
+
+function moveAll(g, dt, speed, skip) {
+  const asp = g.sport.aspect;
+  for (const p of g.players) {
+    if (p === skip) continue;
+    const dx = p.tx - p.x, dy = (p.ty - p.y) / asp;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.002) continue;
+    const step = Math.min(d, speed * dt * (p === g.holder ? 0.8 : 1));
+    p.x += dx / d * step; p.y += dy / d * step * asp;
+  }
+}
+
+function stepBall(g, dt) {
+  const f = g.ball.fly; if (!f) { g.ball.h = 0; return; }
+  f.t += dt;
+  const q = Math.min(1, f.t / f.dur);
+  g.ball.x = lerp(f.x0, f.x1, q); g.ball.y = lerp(f.y0, f.y1, q);
+  g.ball.h = Math.sin(q * Math.PI) * f.arc;
+  if (q >= 1) { g.ball.fly = null; f.then(); }
+}
+
+// ---------------- 판정 ----------------
+function openIncident(g) {
+  const pool = g.sport.incidents.filter(id => id !== g.lastInc);
+  const id = pick(pool); g.lastInc = id;
+  const inc = INCIDENTS[id](g);
+  inc.replayed = false;
+  g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME; g.clueT = 0;
+  $('dTitle').textContent = inc.title;
+  $('dDesc').textContent = inc.desc;
+  $('dReplay').classList.add('hidden');
+  const box = $('dOptions'); box.innerHTML = '';
+  inc.options.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<kbd>${i + 1}</kbd>${o.label} <small>${o.favors ? '→ ' + g.teamName(o.favors) + ' 유리' : ''}</small>`;
+    b.onclick = () => decide(o.key);
+    box.appendChild(b);
+  });
+  updateReplayBtn(g);
+  $('decision').classList.remove('hidden');
+  // 선수들이 항의
+  const p1 = g.nearest(inc.attack, inc.at[0], inc.at[1]);
+  g.say(p1, pick(['심판! 파울이잖아요!', '봤죠? 봤죠?', '이건 반칙이에요!', '휘슬 불어요!']));
+  const p2 = g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
+  g.say(p2, pick(['깨끗했어요!', '아무것도 아니에요', '연기하는 거예요!', '공만 쳤어요']));
+}
+
+function updateReplayBtn(g) {
+  $('replaysLeft').textContent = g.replays;
+  $('dReplayBtn').disabled = g.replays <= 0 || g.inc.replayed;
+}
+
+function replay() {
+  const g = G; if (!g || g.mode !== 'decide' || g.replays <= 0 || g.inc.replayed) return;
+  g.replays--; g.inc.replayed = true; g.decideT += 4;
+  $('dReplay').textContent = '🎥 ' + g.inc.replay;
+  $('dReplay').classList.remove('hidden');
+  g.addHype(-4);
+  updateReplayBtn(g);
+}
+
+function decide(key, timedOut) {
+  const g = G; if (!g || g.mode !== 'decide') return;
+  const inc = g.inc;
+  const opt = inc.options.find(o => o.key === key);
+  const correct = key === inc.truth;
+  const near = !correct && inc.near && inc.near[key] === inc.truth;
+  g.stats.calls++;
+  if (correct) g.stats.correct++;
+  else if (near) g.stats.correct += 0.5;
+  else { g.stats.wrong++; g.stats.wrongFor[opt.favors]++; }
+
+  // 의심도
+  const bribed = g.bribes.find(b => b.team === opt.favors);
+  if (correct) g.sus -= 3;
+  else if (!near) {
+    let add = 7;
+    if (bribed) add += 12;
+    if (inc.replayed) add += 14; // 판독까지 보고 오심
+    const wf = g.stats.wrongFor, lean = Math.abs(wf.A - wf.B);
+    if (lean >= 3) add += 5;
+    g.sus += add;
+  }
+  if (bribed && correct) g.sus += 1;
+  g.sus = Math.max(0, g.sus);
+
+  // 관중 열기: 화끈한 판정과 논란 모두 관중을 달군다
+  if (opt.favors === inc.attack) g.addHype(6); else g.addHype(-2);
+  if (!correct && !near) g.addHype(6);
+  if (timedOut) { g.addHype(-6); g.feed('판정이 늦어 관중이 야유한다', 'bad'); }
+
+  g.feed('판정: ' + opt.label);
+  const loser = g.opp(opt.favors);
+  const lp = g.nearest(loser, inc.at[0], inc.at[1]);
+  if (correct) {
+    g.feed('해설: 정확한 판정입니다.', 'good');
+    if (chance(0.35)) g.say(lp, pick(['흠...', '알겠어요', '다음엔 봐요']));
+  } else if (near) {
+    g.feed('해설: 판정은 맞는데 카드 판단이 아쉽네요.', '');
+  } else {
+    g.feed('해설: 느린 화면으로 보니... 오심입니다!', 'bad');
+    g.say(lp, pick(['말도 안 돼!!', '눈 감고 봐요?', '얼마 받았어요?!', '이건 조작이야!']));
+    for (const p of g.teamPlayers(loser)) if (p !== lp && chance(0.3)) g.say(p, pick(['우우우!', '심판!!', '?!']));
+  }
+
+  $('decision').classList.add('hidden');
+  g.inc = null; g.mode = 'play';
+  g.nextInc = rnd(7, 12);
+  opt.apply();
+  if (g.sus >= 100) endGame(g, true);
+}
+
+// ---------------- 뒷돈 제안 ----------------
+function maybeOffer(g) {
+  const b = BRIBES[g.offerIdx];
+  if (!b || g.t < b.at * g.sport.duration) return;
+  g.offerIdx++;
+  const taken = g.bribes[0] && g.bribes[0].team;
+  const team = taken ? g.opp(taken) : (g.score.A === g.score.B ? pick(['A', 'B']) : (g.score.A < g.score.B ? 'A' : 'B'));
+  g.offer = { team, ...b };
+  g.mode = 'offer';
+  const twist = taken ? `<br><small>(이미 ${g.teamName(taken)} 돈을 받았다. 양쪽에서 다 받으면 둘 중 한 팀은 반드시 진다.)</small>` : '';
+  $('offerText').innerHTML = `작전타임 중 복도에서 <b>${g.teamName(team)}</b> 관계자가 봉투를 내민다.<br>"착수금 <b>${b.advance.toLocaleString()}만원</b>. 우리가 이기면 <b>${b.amount.toLocaleString()}만원</b> 더 드리죠."${twist}`;
+  $('offer').classList.remove('hidden');
+}
+function answerOffer(yes) {
+  const g = G; if (!g || g.mode !== 'offer') return;
+  if (yes) {
+    g.bribes.push({ team: g.offer.team, amount: g.offer.amount });
+    g.money += g.offer.advance; g.sus += 6;
+    g.feed('봉투를 주머니에 넣었다...', 'bad');
+  } else { g.feed('제안을 거절했다.', 'good'); g.sus = Math.max(0, g.sus - 5); }
+  $('offer').classList.add('hidden');
+  g.offer = null; g.mode = 'play';
+}
+
+// ---------------- 종료 ----------------
+function endGame(g, caught) {
+  if (g.ended) return;
+  g.ended = true; g.mode = 'end';
+  $('decision').classList.add('hidden'); $('offer').classList.add('hidden');
+  const winner = g.score.A === g.score.B ? null : (g.score.A > g.score.B ? 'A' : 'B');
+  let bonus = 0;
+  if (!caught) for (const b of g.bribes) if (b.team === winner) bonus += b.amount;
+  g.money += bonus;
+  const acc = g.stats.calls ? g.stats.correct / g.stats.calls : 1;
+  const hypeAvg = g.t > 0 ? g.hypeSum / g.t : g.hype;
+  let title, sub;
+  if (caught) { title = '승부조작 적발'; sub = '경기가 끝나기도 전에 협회 조사관이 경기장에 들어왔다. 받은 돈은 전부 압수되고 자격이 정지됐다.'; g.money = 0; }
+  else if (g.bribes.length && g.sus < 50) { title = '완전범죄'; sub = '아무도 눈치채지 못했다. 오늘 밤 계좌에는 큰돈이 찍혀 있다. 하지만 정말 아무도 몰랐을까?'; }
+  else if (g.bribes.length) { title = '찜찜한 승리'; sub = '돈은 챙겼지만 기자들이 당신 이름을 검색하기 시작했다.'; }
+  else if (acc >= 0.85) { title = '명심판'; sub = '양 팀 감독이 경기 뒤 당신과 악수했다. 다음 시즌 결승전 배정이 유력하다.'; }
+  else if (hypeAvg >= 55) { title = '쇼맨 심판'; sub = '정확하진 않았지만 관중은 열광했다. 하이라이트 영상 조회수가 폭발했다.'; }
+  else { title = '평범한 하루'; sub = '아무도 심판 이름을 기억하지 않는다. 심판에게는 그게 칭찬이다.'; }
+  const scoreVal = acc * 60 + hypeAvg * 0.3 + Math.min(10, g.money / 1000) - Math.min(100, g.sus) * 0.25 - (caught ? 50 : 0);
+  const grade = scoreVal >= 72 ? 'S' : scoreVal >= 60 ? 'A' : scoreVal >= 48 ? 'B' : scoreVal >= 35 ? 'C' : scoreVal >= 20 ? 'D' : 'F';
+  $('rTitle').textContent = title;
+  $('rSub').textContent = sub;
+  const res = winner ? `${g.teamName(winner)} 승` : '무승부';
+  $('rStats').innerHTML = `
+    <div class="grade">심판 평점<b>${grade}</b></div>
+    <div>최종 스코어<b>${g.score.A} : ${g.score.B} · ${res}</b></div>
+    <div>판정 정확도<b>${Math.round(acc * 100)}% (${g.stats.calls}회)</b></div>
+    <div>평균 관중 열기<b>${Math.round(hypeAvg)}</b></div>
+    <div>최종 의심도<b>${Math.round(Math.min(100, g.sus))}</b></div>
+    <div>오심<b>${g.stats.wrong}회</b></div>
+    <div>챙긴 돈<b>${g.money.toLocaleString()}만원${bonus ? ` (성공보수 ${bonus.toLocaleString()})` : ''}</b></div>`;
+  $('result').classList.remove('hidden');
+}
+
+// ---------------- 그리기 ----------------
+function fieldRect() {
+  const s = G ? G.sport : SPORTS[sportId];
+  const W = cv.width, H = cv.height, m = 50;
+  const [px, py] = s.pad || [0, 0];
+  const availW = (W - m * 2) / (1 + 2 * px), availH = (H - m * 2) / (1 + 2 * py);
+  let w = availW, h = w / s.aspect;
+  if (h > availH) { h = availH; w = h * s.aspect; }
+  return { x: (W - w) / 2, y: (H - h) / 2 - 10, w, h };
+}
+
+function draw() {
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+  const s = G ? G.sport : SPORTS[sportId];
+  const r = fieldRect();
+  const P = (x, y) => [r.x + x * r.w, r.y + y * r.h];
+  s.drawField(ctx, P, r);
+  // 골대(축구)
+  if (!G) return;
+  const g = G;
+  const pr = Math.max(7, r.w * (s.id === 'soccer' ? 0.011 : 0.016));
+
+  // 심판(나)
+  g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
+  if (s.kind === 'net') { g.ref.x = 0.5; g.ref.y = -0.1; }
+  const rp = P(g.ref.x, g.ref.y);
+  ctx.fillStyle = '#111'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(rp[0], rp[1], pr * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('나', rp[0], rp[1] - pr - 4);
+
+  for (const p of g.players) {
+    const [x, y] = P(p.x, p.y);
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, pr, pr * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = TEAMCOL[p.team]; ctx.beginPath(); ctx.arc(x, y, pr, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = p === g.holder ? '#facc15' : 'rgba(255,255,255,.85)'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(pr)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(p.num, x, y + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+  // 공
+  const [bx, by] = P(g.ball.x, g.ball.y);
+  const lift = g.ball.h * r.h;
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(bx, by + 2, pr * 0.45, pr * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+  ball(ctx, bx, by - lift, pr * 0.5, s.id === 'basketball' ? '#e8742a' : s.id === 'volleyball' ? '#ffeb99' : '#fff');
+
+  // 판정 지점 강조
+  if (g.inc) {
+    ctx.fillStyle = 'rgba(13,17,23,.45)'; ctx.fillRect(0, 0, W, H);
+    const [ix, iy] = P(g.inc.at[0], g.inc.at[1]);
+    const pulse = 18 + Math.sin(performance.now() / 150) * 5;
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(ix, iy, pulse, 0, Math.PI * 2); ctx.stroke();
+  }
+  // 말풍선
+  ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+  for (const b of g.bubbles) {
+    const [x, y] = P(b.p.x, b.p.y);
+    const tw = ctx.measureText(b.text).width + 12, bx2 = x, by2 = y - pr - 18;
+    ctx.globalAlpha = Math.min(1, b.life);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx2 - tw / 2, by2 - 14, tw, 20, 6) : ctx.rect(bx2 - tw / 2, by2 - 14, tw, 20); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(bx2 - 4, by2 + 6); ctx.lineTo(bx2, by2 + 11); ctx.lineTo(bx2 + 4, by2 + 6); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.fillText(b.text, bx2, by2);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function hud() {
+  const g = G; if (!g) return;
+  $('nameA').textContent = g.teamName('A'); $('nameB').textContent = g.teamName('B');
+  $('score').textContent = `${g.score.A} : ${g.score.B}`;
+  $('clock').textContent = g.sport.clock(Math.min(1, g.t / g.sport.duration));
+  const acc = g.stats.calls ? g.stats.correct / g.stats.calls : null;
+  $('mAcc').style.width = (acc === null ? 0 : acc * 100) + '%'; $('vAcc').textContent = acc === null ? '-' : Math.round(acc * 100) + '%';
+  $('mHype').style.width = g.hype + '%'; $('vHype').textContent = Math.round(g.hype);
+  $('mSus').style.width = Math.min(100, g.sus) + '%'; $('vSus').textContent = Math.round(Math.min(100, g.sus));
+  $('vMoney').textContent = g.money.toLocaleString() + '만원';
+  if (g.mode === 'decide') {
+    $('dTimer').textContent = Math.ceil(g.decideT) + '초';
+    $('dTimer').classList.toggle('low', g.decideT < 3);
+  }
+}
+
+// ---------------- 루프 ----------------
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
+  const g = G;
+  if (g && !g.ended) {
+    if (g.mode === 'play') {
+      g.t += dt;
+      g.hypeSum += g.hype * dt;
+      g.hype = Math.max(0, g.hype - dt * 0.6);
+      g.sus = Math.max(0, g.sus - dt * 0.15);
+      stepBall(g, dt);
+      if (g.sport.kind === 'net') simNet(g, dt); else simInvasion(g, dt);
+      g.nextInc -= dt;
+      if (g.nextInc <= 0 && g.holder && !g.serving) openIncident(g);
+      else maybeOffer(g);
+      const s = g.sport;
+      const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints && Math.abs(g.score.A - g.score.B) >= 2;
+      if (g.t >= s.duration || setOver) endGame(g, false);
+    } else if (g.mode === 'decide') {
+      g.decideT -= dt; g.clueT += dt;
+      g.inc.draw(cctx, clueCv.width, clueCv.height, g.clueT);
+      if (g.decideT <= 0) { g.stats.timeouts++; decide(g.inc.idle || g.inc.options[0].key, true); }
+    }
+    for (const b of g.bubbles) b.life -= dt;
+    g.bubbles = g.bubbles.filter(b => b.life > 0);
+  }
+  draw(); hud();
+  requestAnimationFrame(frame);
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.round(r.width); cv.height = Math.round(r.height);
+}
+
+// ---------------- 메뉴 / 규칙 ----------------
+function showRules(id) {
+  $('rulesSport').textContent = '· ' + SPORTS[id].name;
+  $('rulesBody').innerHTML = SPORTS[id].rules;
+}
+function buildMenu() {
+  const box = $('sportPick'); box.innerHTML = '';
+  for (const s of Object.values(SPORTS)) {
+    const b = document.createElement('button');
+    b.innerHTML = `<span class="ic">${s.icon}</span>${s.name}<small>${s.blurb}</small>`;
+    b.classList.toggle('on', s.id === sportId);
+    b.onclick = () => { sportId = s.id; buildMenu(); showRules(sportId); };
+    box.appendChild(b);
+  }
+}
+function start() {
+  $('menu').classList.add('hidden'); $('result').classList.add('hidden');
+  $('feed').innerHTML = '';
+  G = newGame(sportId);
+  G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
+}
+
+$('startBtn').onclick = start;
+$('againBtn').onclick = () => { $('result').classList.add('hidden'); G = null; buildMenu(); $('menu').classList.remove('hidden'); };
+$('dReplayBtn').onclick = replay;
+$('offerYes').onclick = () => answerOffer(true);
+$('offerNo').onclick = () => answerOffer(false);
+$('rulesToggle').onclick = () => $('rules').classList.toggle('collapsed');
+addEventListener('keydown', e => {
+  if (!G) return;
+  if (G.mode === 'decide') {
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= G.inc.options.length) decide(G.inc.options[n - 1].key);
+    if (e.key === 'r' || e.key === 'R') replay();
+  }
+});
+addEventListener('resize', resize);
+resize(); buildMenu(); showRules(sportId);
+requestAnimationFrame(frame);
