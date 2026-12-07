@@ -30,7 +30,7 @@ function newGame(id) {
     });
   }
   Object.assign(g, API);
-  g.kickoff(chance(0.5) ? 'A' : 'B');
+  if (s.kind === 'bat') bbInit(g); else g.kickoff(chance(0.5) ? 'A' : 'B');
   return g;
 }
 
@@ -41,7 +41,7 @@ const API = {
   nearest(team, x, y, except) {
     let best = null, bd = 1e9;
     for (const p of this.teamPlayers(team)) {
-      if (p === except) continue;
+      if (p === except || p.hidden) continue;
       const d = (p.x - x) ** 2 + (p.y - y) ** 2;
       if (d < bd) { bd = d; best = p; }
     }
@@ -318,7 +318,8 @@ function decide(key, timedOut) {
 // ---------------- 뒷돈 제안 ----------------
 function maybeOffer(g) {
   const b = BRIBES[g.offerIdx];
-  if (!b || g.t < b.at * g.sport.duration) return;
+  const prog = g.sport.progress ? g.sport.progress(g) : g.t / g.sport.duration;
+  if (!b || prog < b.at) return;
   g.offerIdx++;
   const taken = g.bribes[0] && g.bribes[0].team;
   const team = taken ? g.opp(taken) : (g.score.A === g.score.B ? pick(['A', 'B']) : (g.score.A < g.score.B ? 'A' : 'B'));
@@ -399,6 +400,7 @@ function draw() {
   // 심판(나)
   g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
   if (s.kind === 'net') { g.ref.x = 0.5; g.ref.y = -0.1; }
+  if (s.kind === 'bat') { g.ref.x = 0.56; g.ref.y = 0.985; }
   const rp = P(g.ref.x, g.ref.y);
   ctx.fillStyle = '#111'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(rp[0], rp[1], pr * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -406,6 +408,7 @@ function draw() {
   ctx.fillText('나', rp[0], rp[1] - pr - 4);
 
   for (const p of g.players) {
+    if (p.hidden) continue;
     const [x, y] = P(p.x, p.y);
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, pr, pr * 0.7, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = TEAMCOL[p.team]; ctx.beginPath(); ctx.arc(x, y, pr, 0, Math.PI * 2); ctx.fill();
@@ -446,7 +449,7 @@ function hud() {
   const g = G; if (!g) return;
   $('nameA').textContent = g.teamName('A'); $('nameB').textContent = g.teamName('B');
   $('score').textContent = `${g.score.A} : ${g.score.B}`;
-  $('clock').textContent = g.sport.clock(Math.min(1, g.t / g.sport.duration));
+  $('clock').textContent = g.sport.clock(Math.min(1, g.t / g.sport.duration), g);
   const acc = g.stats.calls ? g.stats.correct / g.stats.calls : null;
   $('mAcc').style.width = (acc === null ? 0 : acc * 100) + '%'; $('vAcc').textContent = acc === null ? '-' : Math.round(acc * 100) + '%';
   $('mHype').style.width = g.hype + '%'; $('vHype').textContent = Math.round(g.hype);
@@ -460,7 +463,7 @@ function hud() {
 
 // ---------------- 루프 ----------------
 function frame(now) {
-  const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
+  const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000 || 0)); lastT = now;
   const g = G;
   if (g && !g.ended) {
     if (g.mode === 'play') {
@@ -469,13 +472,13 @@ function frame(now) {
       g.hype = Math.max(0, g.hype - dt * 0.6);
       g.sus = Math.max(0, g.sus - dt * 0.15);
       stepBall(g, dt);
-      if (g.sport.kind === 'net') simNet(g, dt); else simInvasion(g, dt);
+      if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
       g.nextInc -= dt;
       if (g.nextInc <= 0 && g.holder && !g.serving) openIncident(g);
       else maybeOffer(g);
       const s = g.sport;
       const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints && Math.abs(g.score.A - g.score.B) >= 2;
-      if (g.t >= s.duration || setOver) endGame(g, false);
+      if (g.t >= s.duration || setOver || (s.done && s.done(g))) endGame(g, false);
     } else if (g.mode === 'decide') {
       g.decideT -= dt; g.clueT += dt;
       g.inc.draw(cctx, clueCv.width, clueCv.height, g.clueT);

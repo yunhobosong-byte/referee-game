@@ -46,7 +46,7 @@ function occlude(ctx, x, y, w, h, txt) {
   ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill();
   label(ctx, txt || '시야 가림', x + w / 2 - 22, y + h / 2 + 4, '#c9d1d9'); ctx.restore();
 }
-const phase = (t, period) => (t % period) / period;
+const phase = (t, period) => (((t % period) + period) % period) / period;
 
 // 공통: 화면에 보이는 상황 묘사 뒤에 붙는 꼬리말
 const OBS_TEXT = ' (각도가 나빠서 잘 안 보인다)';
