@@ -10,13 +10,15 @@ const BRIBES = [{ at: 0.3, amount: 3000, advance: 1000 }, { at: 0.62, amount: 50
 
 let sportId = 'soccer';
 let G = null;
+let DEMO = null; // 메뉴 뒤에서 도는 시범 경기
+let briefPage = 0;
 let lastT = 0;
 
 // ---------------- 경기 상태 ----------------
-function newGame(id) {
+function newGame(id, demo) {
   const s = SPORTS[id];
   const g = {
-    sport: s, t: 0, mode: 'play', score: { A: 0, B: 0 }, cards: { A: 0, B: 0 },
+    demo: !!demo, sport: s, t: 0, mode: 'play', score: { A: 0, B: 0 }, cards: { A: 0, B: 0 },
     players: [], ball: { x: 0.5, y: 0.5, fly: null, h: 0 }, holder: null, poss: 'A', touches: 0,
     actT: 1, nextInc: rnd(5, 8), lastInc: null, inc: null, decideT: 0, clueT: 0,
     replays: 2, stats: { calls: 0, correct: 0, wrong: 0, wrongFor: { A: 0, B: 0 }, timeouts: 0 },
@@ -67,6 +69,7 @@ const API = {
     }
   },
   feed(txt, cls) {
+    if (this.demo) return;
     const d = document.createElement('div'); d.textContent = txt; if (cls) d.className = cls;
     $('feed').append(d); // 새 해설은 아래에 붙고, 넘치면 가장 오래된 위쪽부터 지운다
     while ($('feed').children.length > 6) $('feed').firstChild.remove();
@@ -459,7 +462,7 @@ function endGame(g, caught) {
 // ---------------- 그리기 ----------------
 function fieldRect() {
   const s = G ? G.sport : SPORTS[sportId];
-  const W = cv.width, H = cv.height, m = 50;
+  const W = cv.width, H = cv.height, m = 72; // 바깥 여백에 관중석이 보이도록
   const [px, py] = s.pad || [0, 0];
   const availW = (W - m * 2) / (1 + 2 * px), availH = (H - m * 2) / (1 + 2 * py);
   let w = availW, h = w / s.aspect;
@@ -467,16 +470,17 @@ function fieldRect() {
   return { x: (W - w) / 2, y: (H - h) / 2 - 10, w, h };
 }
 
-function draw() {
-  const W = cv.width, H = cv.height;
-  ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
-  const s = G ? G.sport : SPORTS[sportId];
+function draw(now) {
+  const W = cv.width, H = cv.height, t = now / 1000;
+  const g = G || DEMO;
+  const s = g ? g.sport : SPORTS[sportId];
   const r = fieldRect();
   const P = (x, y) => [r.x + x * r.w, r.y + y * r.h];
+  drawArena(ctx, W, H, r, s, t, g ? g.hype : 40);
   s.drawField(ctx, P, r);
-  // 골대(축구)
-  if (!G) return;
-  const g = G;
+  drawFieldLighting(ctx);
+  if (!G) drawSpotlights(ctx, W, H, t);
+  if (!g) return;
   const pr = Math.max(7, r.w * (s.playerScale || (s.id === 'soccer' ? 0.011 : 0.016)));
 
   // 심판(나)
@@ -487,7 +491,7 @@ function draw() {
   ctx.fillStyle = '#111'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(rp[0], rp[1], pr * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('나', rp[0], rp[1] - pr - 4);
+  if (!g.demo) ctx.fillText('나', rp[0], rp[1] - pr - 4);
 
   for (const p of g.players) {
     if (p.hidden) continue;
@@ -569,8 +573,21 @@ function frame(now) {
     for (const b of g.bubbles) b.life -= dt;
     g.bubbles = g.bubbles.filter(b => b.life > 0);
   }
-  draw(); hud();
+  if (!G) stepDemo(dt, now);
+  draw(now); hud();
   requestAnimationFrame(frame);
+}
+
+// 메뉴 뒤 시범 경기: 판정·뒷돈 없이 경기만 돌린다. 끝나면 새로 시작.
+function stepDemo(dt, now) {
+  if (!DEMO || DEMO.sport.id !== sportId || DEMO.over) DEMO = newGame(sportId, true);
+  const g = DEMO, s = g.sport;
+  g.t += dt;
+  g.hype = 50 + Math.sin(now / 2500) * 30;
+  stepBall(g, dt);
+  if (s.kind === 'net') simNet(g, dt); else if (s.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
+  const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints;
+  if (g.t >= s.duration || setOver || (s.done && s.done(g))) g.over = true;
 }
 
 function resize() {
@@ -609,9 +626,36 @@ function toMenu() {
   buildMenu(); $('menu').classList.remove('hidden');
 }
 
+// ---------------- 경기 전 브리핑 ----------------
+const BRIEF_PAGES = [
+  { title: '알아둘 전문 용어', html: s => '<div class="terms">' + s.terms.map(([k, v]) => `<div><b>${k}</b><span>${v}</span></div>`).join('') + '</div>' },
+  { title: '경기 규칙', html: s => s.rules },
+  { title: '판정 요령', html: () => HOW_TO }
+];
+function openBrief() {
+  briefPage = 0;
+  showRules(sportId);
+  $('menu').classList.add('hidden');
+  $('brief').classList.remove('hidden');
+  renderBrief();
+}
+function renderBrief() {
+  const s = SPORTS[sportId], pg = BRIEF_PAGES[briefPage], last = briefPage === BRIEF_PAGES.length - 1;
+  $('bSport').textContent = `${s.icon} ${s.name} · 경기 전 브리핑`;
+  $('bSteps').innerHTML = BRIEF_PAGES.map((_, i) => `<i class="${i <= briefPage ? 'on' : ''}"></i>`).join('');
+  $('bTitle').textContent = `${briefPage + 1}. ${pg.title}`;
+  $('bBody').innerHTML = pg.html(s);
+  $('bBody').scrollTop = 0;
+  $('bPrev').disabled = briefPage === 0;
+  $('bNext').textContent = last ? '경기 시작 ▶' : '다음 →';
+}
+function briefNext() { if (briefPage >= BRIEF_PAGES.length - 1) start(); else { briefPage++; renderBrief(); } }
+
 function start() {
   setPaused(false);
-  ['menu', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
+  DEMO = null;
+  showRules(sportId);
+  ['menu', 'brief', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.remove('hidden');
   $('rules').classList.add('collapsed'); // 경기 중에는 접어서 경기장을 가리지 않게
   $('feed').innerHTML = '';
@@ -619,7 +663,10 @@ function start() {
   G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
 }
 
-$('startBtn').onclick = start;
+$('startBtn').onclick = openBrief;
+$('bNext').onclick = briefNext;
+$('bPrev').onclick = () => { if (briefPage > 0) { briefPage--; renderBrief(); } };
+$('bSkip').onclick = start;
 $('againBtn').onclick = toMenu;
 $('pauseBtn').onclick = () => setPaused(!(G && G.paused));
 $('resumeBtn').onclick = () => setPaused(false);
@@ -631,6 +678,11 @@ $('offerYes').onclick = () => answerOffer(true);
 $('offerNo').onclick = () => answerOffer(false);
 $('rulesToggle').onclick = () => $('rules').classList.toggle('collapsed');
 addEventListener('keydown', e => {
+  if (!$('brief').classList.contains('hidden')) {
+    if (e.key === 'Enter' || e.key === 'ArrowRight') briefNext();
+    if (e.key === 'ArrowLeft' && briefPage > 0) { briefPage--; renderBrief(); }
+    return;
+  }
   if (!G) return;
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { setPaused(!G.paused); return; }
   if (G.paused) return;

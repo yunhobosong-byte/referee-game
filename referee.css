@@ -102,3 +102,31 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 6px; }
 #rStats div b { display: block; color: #e6edf3; font-size: 18px; }
 #rStats .grade { grid-column: span 2; text-align: center; }
 #rStats .grade b { font-size: 40px; color: #facc15; }
+
+/* 메뉴·브리핑: 뒤에서 시범 경기가 보이도록 덜 어둡게 */
+#menu, #brief { background: radial-gradient(ellipse at center, rgba(8,11,17,.35) 0%, rgba(8,11,17,.78) 100%); }
+#menu .card, #brief .card { background: rgba(22,27,34,.92); box-shadow: 0 20px 60px rgba(0,0,0,.6); backdrop-filter: blur(4px); }
+#menu h1 { font-size: 46px; letter-spacing: 4px; text-shadow: 0 0 24px rgba(250,204,21,.35); }
+
+/* 경기 전 브리핑 */
+.card.wide { width: min(880px, 94vw); max-height: 88vh; display: flex; flex-direction: column; text-align: left; }
+.bhead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+#bSport { font-weight: 700; color: #58a6ff; font-size: 14px; }
+#bSteps { margin-left: auto; display: flex; gap: 6px; }
+#bSteps i { width: 26px; height: 5px; border-radius: 3px; background: #30363d; display: block; }
+#bSteps i.on { background: #facc15; }
+#bTitle { font-size: 24px; margin-bottom: 12px; }
+#bBody { overflow-y: auto; flex: 1; min-height: 0; padding-right: 4px; font-size: 14px; line-height: 1.6; }
+#bBody h4 { color: #58a6ff; font-size: 13px; margin: 10px 0 4px; }
+#bBody ul { padding-left: 18px; } #bBody li { margin-bottom: 5px; } #bBody li b { color: #facc15; }
+.terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.terms div { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px 12px; }
+.terms b { display: block; color: #facc15; margin-bottom: 4px; font-size: 15px; }
+.terms span { color: #c9d1d9; font-size: 13px; }
+.howto kbd, #bBody kbd { background: #0d1117; border: 1px solid #30363d; border-radius: 3px; padding: 0 5px; font-size: 12px; }
+.brow { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+.brow button { padding: 10px 18px; }
+#bPrev { background: #21262d; color: #e6edf3; border: 1px solid #30363d; }
+#bPrev:disabled { opacity: .35; cursor: default; }
+#bSkip { margin-left: auto; background: transparent; color: #e6edf3; border: 1px solid #facc15; font-weight: 700; }
+#bSkip:hover { background: #facc15; color: #0d1117; }
