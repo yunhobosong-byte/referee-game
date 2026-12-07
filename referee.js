@@ -553,6 +553,7 @@ function draw(now) {
     ctx.fillText(p.num, x, y + 1);
     ctx.textBaseline = 'alphabetic';
   }
+  if (s.kind === 'bat') bbDrawBat(ctx, g, P, pr);
   // 공
   const [bx, by] = P(g.ball.x, g.ball.y);
   const lift = g.ball.h * r.h;

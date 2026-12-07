@@ -186,6 +186,7 @@ function bbPitchResult(g) {
   const r = Math.random();
   if (r < 0.34) return bbCallPitch(g, 'ball');
   if (r < 0.52) return bbCallPitch(g, 'strike');
+  g.bb.swingT = BAT_SWING; // 아래 세 경우는 모두 방망이를 휘두른다
   if (r < 0.62) { g.feed('헛스윙'); return bbCallPitch(g, 'strike'); }
   if (r < 0.77) return bbFoul(g);
   bbInPlay(g);
@@ -213,6 +214,7 @@ function bbInPlay(g) {
 
 function simBat(g, dt) {
   const b = g.bb;
+  if (b.swingT > 0) b.swingT -= dt;
   for (const p of g.players) {
     if (p.leaveT > 0) { p.leaveT -= dt; if (p.leaveT <= 0) { p.hidden = true; [p.x, p.y] = BB.dugout[p.team]; } continue; }
     if (!p.chase) { p.tx = p.hx; p.ty = p.hy; }
@@ -229,6 +231,40 @@ function simBat(g, dt) {
       b.phase = 'pitch';
       fly(g, BB.home[0], BB.home[1] - 0.01, 0.45, 0, () => bbPitchResult(g));
     }
+  }
+}
+
+// ---------------- 방망이 ----------------
+const BAT_SWING = 0.35; // 스윙에 걸리는 시간(초)
+// 타자 손에 든 방망이. 평소엔 어깨 뒤로 세워 들고, 스윙하면 투수 쪽을 지나 앞으로 돌아간다.
+function bbDrawBat(ctx, g, P, pr) {
+  const b = g.bb, p = b && b.batter;
+  if (!p || p.hidden) return;
+  const [x, y] = P(p.x, p.y);
+  const hx = x + pr * 0.75, hy = y - pr * 0.15; // 손 위치: 홈플레이트 쪽
+  const rest = -2.35, finish = 0.7;
+  let ang = rest;
+  if (b.swingT > 0) {
+    const k = 1 - b.swingT / BAT_SWING;
+    ang = rest + (finish - rest) * (1 - (1 - k) * (1 - k));
+  }
+  const len = pr * 3.8; const th = pr * 1.35; // 길이·굵기
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+  // 그림자
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
+  ctx.beginPath(); ctx.moveTo(2, 2); ctx.lineTo(len * 0.45 + 2, -th * 0.12 + 2); ctx.lineTo(len + 2, -th * 0.3 + 2); ctx.lineTo(len + 2, th * 0.3 + 2); ctx.lineTo(len * 0.45 + 2, th * 0.12 + 2); ctx.closePath(); ctx.fill();
+  // 손잡이는 가늘고 끝(배럴)은 굵게
+  const gr = ctx.createLinearGradient(0, -th * 0.3, 0, th * 0.3);
+  gr.addColorStop(0, '#e8c48a'); gr.addColorStop(0.5, '#c8954f'); gr.addColorStop(1, '#8a5a2b');
+  ctx.fillStyle = gr; ctx.strokeStyle = '#5c3a17'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, -th * 0.1); ctx.lineTo(len * 0.45, -th * 0.12); ctx.quadraticCurveTo(len * 0.7, -th * 0.3, len, -th * 0.28);
+  ctx.arc(len, 0, th * 0.28, -Math.PI / 2, Math.PI / 2); ctx.quadraticCurveTo(len * 0.7, th * 0.3, len * 0.45, th * 0.12); ctx.lineTo(0, th * 0.1); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#5c3a17'; ctx.beginPath(); ctx.arc(-th * 0.05, 0, th * 0.16, 0, Math.PI * 2); ctx.fill(); // 노브
+  ctx.restore();
+  if (b.swingT > 0 && b.swingT < BAT_SWING * 0.7) { // 스윙 궤적
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(hx, hy, len * 0.95, rest, ang); ctx.stroke();
   }
 }
 
