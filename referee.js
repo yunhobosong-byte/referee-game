@@ -344,6 +344,7 @@ function answerOffer(yes) {
 function endGame(g, caught) {
   if (g.ended) return;
   g.ended = true; g.mode = 'end';
+  $('pauseBtn').classList.add('hidden');
   $('decision').classList.add('hidden'); $('offer').classList.add('hidden');
   const winner = g.score.A === g.score.B ? null : (g.score.A > g.score.B ? 'A' : 'B');
   let bonus = 0;
@@ -465,7 +466,7 @@ function hud() {
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000 || 0)); lastT = now;
   const g = G;
-  if (g && !g.ended) {
+  if (g && !g.ended && !g.paused) {
     if (g.mode === 'play') {
       g.t += dt;
       g.hypeSum += g.hype * dt;
@@ -511,21 +512,45 @@ function buildMenu() {
     box.appendChild(b);
   }
 }
+function setPaused(on) {
+  if (!G || G.ended) on = false;
+  if (G) G.paused = on;
+  $('pause').classList.toggle('hidden', !on);
+  $('pauseBtn').classList.toggle('on', on);
+  $('pauseBtn').textContent = on ? '▶ 계속' : '⏸ 멈춤';
+}
+function toMenu() {
+  setPaused(false); G = null;
+  ['result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
+  $('pauseBtn').classList.add('hidden');
+  $('feed').innerHTML = '';
+  buildMenu(); $('menu').classList.remove('hidden');
+}
+
 function start() {
-  $('menu').classList.add('hidden'); $('result').classList.add('hidden');
+  setPaused(false);
+  ['menu', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
+  $('pauseBtn').classList.remove('hidden');
   $('feed').innerHTML = '';
   G = newGame(sportId);
   G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
 }
 
 $('startBtn').onclick = start;
-$('againBtn').onclick = () => { $('result').classList.add('hidden'); G = null; buildMenu(); $('menu').classList.remove('hidden'); };
+$('againBtn').onclick = toMenu;
+$('pauseBtn').onclick = () => setPaused(!(G && G.paused));
+$('resumeBtn').onclick = () => setPaused(false);
+$('restartBtn').onclick = start;
+$('quitBtn').onclick = toMenu;
+document.addEventListener('visibilitychange', () => { if (document.hidden && G && !G.ended) setPaused(true); });
 $('dReplayBtn').onclick = replay;
 $('offerYes').onclick = () => answerOffer(true);
 $('offerNo').onclick = () => answerOffer(false);
 $('rulesToggle').onclick = () => $('rules').classList.toggle('collapsed');
 addEventListener('keydown', e => {
   if (!G) return;
+  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { setPaused(!G.paused); return; }
+  if (G.paused) return;
   if (G.mode === 'decide') {
     const n = parseInt(e.key, 10);
     if (n >= 1 && n <= G.inc.options.length) decide(G.inc.options[n - 1].key);
