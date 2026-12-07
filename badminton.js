@@ -21,7 +21,7 @@ SPORTS.badminton = {
       const y = rnd(BD.singleY[0] + 0.02, BD.singleY[1] - 0.02);
       return [team === 'A' ? x : 1 - x, y];
     },
-    recv: [0.93, 0.86], err: 0.08, fly: [0.8, 0.5], arc: [0.18, 0.1], react: [0.2, 0.35],
+    recv: [0.94, 0.9], err: 0.06, fly: [0.8, 0.6], arc: [0.18, 0.1],
     errWords: ['셔틀콕이 네트에 걸림', '셔틀콕이 라인 밖으로'],
     winWords: ['스매시 득점!', '드롭샷 성공!', '헤어핀 득점!', '클리어로 뒤를 찔렀다!']
   },

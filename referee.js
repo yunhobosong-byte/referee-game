@@ -175,7 +175,7 @@ const NET_DEFAULT = {
   passes: 2, serveIdx: 4,
   servePos: team => team === 'A' ? [-0.04, 0.82] : [1.04, 0.18],
   target: team => [team === 'A' ? rnd(0.58, 0.96) : rnd(0.04, 0.42), rnd(0.06, 0.94)],
-  recv: [0.82, 0.62], err: 0.07, fly: [0.9, 0.5], arc: [0.12, 0.05], react: [0.25, 0.45],
+  recv: [0.82, 0.62], err: 0.07, fly: [0.9, 0.5], arc: [0.12, 0.05],
   errWords: ['공격 범실'], winWords: ['스파이크 득점!']
 };
 function netCfg(s) { return s.net ? Object.assign({}, NET_DEFAULT, s.net) : NET_DEFAULT; }
@@ -186,33 +186,53 @@ function simNet(g, dt) {
     p.tx = p.hx; p.ty = p.hy;
     if (g.ball.fly && g.ball.fly.receiver === p) { p.tx = g.ball.fly.x1; p.ty = g.ball.fly.y1; }
   }
-  moveAll(g, dt, s.speed, g.holder && g.serving ? g.holder : null);
-  if (g.ball.fly) return;
-  const h = g.holder; if (!h) return;
+  moveAll(g, dt, s.speed, g.serving ? g.holder : null);
+  // 공을 들고 있는 건 서브 직전뿐이다. 랠리 중에는 받자마자 바로 쳐서 넘긴다(netHit).
+  if (g.ball.fly || !g.serving || !g.holder) return;
+  const h = g.holder;
   g.ball.x = h.x; g.ball.y = h.y;
   g.actT -= dt; if (g.actT > 0) return;
+  g.serving = false;
+  netHit(g, h, true);
+}
+
+// h가 지금 공 위치에서 곧바로 공을 친다: 같은 팀 패스(배구) 또는 상대 코트로 넘기기.
+// 받을 수 있는 공이면 받는 선수가 닿을 수 있는 곳으로 떨어지게 해서, 공이 선수에게 순간이동하지 않는다.
+function netHit(g, h, serve) {
+  const s = g.sport, n = netCfg(s);
   const team = h.team, other = g.opp(team);
-  const n = netCfg(s);
-  if (g.touches < n.passes) {
+  g.poss = team;
+  if (!serve && g.touches < n.passes) {
     g.touches++;
     const mates = g.teamPlayers(team).filter(p => p !== h);
     const target = g.touches === 1 ? mates.find(p => p.i === 1) || mates[0] : pick(mates.filter(p => p.i < 3));
-    fly(g, target.x, target.y, 0.55, 0.1, () => { g.give(target); g.actT = rnd(0.3, 0.6); });
+    fly(g, target.x, target.y, 0.55, 0.1, () => netHit(g, target, false));
+    g.ball.fly.receiver = target;
     return;
   }
-  // 공격 / 서브: 상대 코트로
-  const serve = g.serving; g.serving = false;
-  const [tx, ty] = n.target(team, serve);
+  const dur = serve ? n.fly[0] : n.fly[1], arc = serve ? n.arc[0] : n.arc[1];
+  const recvProb = serve ? n.recv[0] : n.recv[1];
+  let [tx, ty] = n.target(team, serve);
   const recv = g.nearest(other, tx, ty);
-  g.ball.fly = null;
-  fly(g, tx, ty, serve ? n.fly[0] : n.fly[1], serve ? n.arc[0] : n.arc[1], () => {
-    const r = Math.random();
-    const recvProb = serve ? n.recv[0] : n.recv[1];
-    if (r < recvProb) { g.touches = 0; g.give(recv); g.actT = rnd(...n.react); }
-    else if (r < recvProb + n.err) g.point(other, serve ? '서브 범실' : pick(n.errWords));
-    else g.point(team, serve ? '서브 에이스!' : pick(n.winWords));
-  });
+  const r = Math.random();
+  let then;
+  if (r < recvProb) {
+    const reach = s.speed * dur * 0.9;
+    const dx = tx - recv.x, dy = (ty - recv.y) / s.aspect, d = Math.hypot(dx, dy);
+    if (d > reach) { tx = recv.x + dx / d * reach; ty = recv.y + dy / d * reach * s.aspect; }
+    then = () => { g.touches = 0; netHit(g, recv, false); };
+  } else if (r < recvProb + n.err) {
+    const word = serve ? '서브 범실' : pick(n.errWords);
+    if (word.includes('네트')) tx = team === 'A' ? 0.47 : 0.53;
+    else if (chance(0.5)) ty = chance(0.5) ? -0.05 : 1.05;
+    else tx = team === 'A' ? 1.05 : -0.05;
+    then = () => g.point(other, word);
+  } else {
+    then = () => g.point(team, serve ? '서브 에이스!' : pick(n.winWords));
+  }
+  fly(g, tx, ty, dur, arc, then);
   g.ball.fly.receiver = recv;
+  g.ball.fly.serve = serve;
 }
 
 function moveAll(g, dt, speed, skip) {
@@ -488,7 +508,8 @@ function frame(now) {
       stepBall(g, dt);
       if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
       g.nextInc -= dt;
-      if (g.nextInc <= 0 && g.holder && !g.serving) openIncident(g);
+      const ready = g.sport.kind === 'net' ? g.ball.fly && !g.ball.fly.serve : g.holder && !g.serving;
+      if (g.nextInc <= 0 && ready) openIncident(g);
       else maybeOffer(g);
       const s = g.sport;
       const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints && Math.abs(g.score.A - g.score.B) >= 2;
