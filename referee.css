@@ -130,3 +130,11 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 6px; }
 #bPrev:disabled { opacity: .35; cursor: default; }
 #bSkip { margin-left: auto; background: transparent; color: #e6edf3; border: 1px solid #facc15; font-weight: 700; }
 #bSkip:hover { background: #facc15; color: #0d1117; }
+
+/* 판정 창 팀 구별 */
+#dTeams { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; flex-wrap: wrap; }
+#dTeams em { font-style: normal; color: #8b949e; }
+#dTeams .vs { color: #6e7681; margin: 0 4px; font-weight: 700; }
+.chip { padding: 2px 9px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 12px; }
+.chip.A, .fav.A { background: #2563eb; } .chip.B, .fav.B { background: #dc2626; }
+#dOptions button .fav { float: right; color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 9px; margin-top: 2px; }

@@ -101,7 +101,7 @@ INCIDENTS.netlet = function (g) {
   const truth = clear < 4 ? 'let' : 'clean';
   const obs = chance(0.22);
   return {
-    title: '서브 렛?', at: [0.5, rnd(0.25, 0.75)], attack: att, truth, obstructed: obs,
+    title: '서브 렛?', at: [0.5, g.ball.fly ? (g.ball.fly.y0 + g.ball.fly.y1) / 2 : 0.5], attack: att, truth, obstructed: obs,
     desc: `${g.teamName(att)}의 서브가 네트 위를 아슬아슬하게 넘어가 서브 에이스가 됐다. ${g.teamName(def)} 선수는 "네트 맞았어요!"라고 외친다.` + (obs ? OBS_TEXT : ''),
     options: [
       { key: 'clean', label: '정상 — 서브 에이스', favors: att, apply: () => g.point(att, '서브 에이스!') },
@@ -139,7 +139,7 @@ INCIDENTS.toss = function (g) {
   const truth = d > 0 ? 'legal' : 'fault';
   const obs = chance(0.22);
   return {
-    title: '서브 토스?', at: [att === 'A' ? 0 : 1, 0.5], attack: att, truth, obstructed: obs,
+    title: '서브 토스?', at: g.ball.fly ? [g.ball.fly.x0, g.ball.fly.y0] : [att === 'A' ? 0 : 1, 0.5], attack: att, truth, obstructed: obs,
     desc: `${g.teamName(att)} 선수가 공을 살짝만 띄우고 빠르게 서브했다. 받지 못한 ${g.teamName(def)} 쪽에서 "토스가 낮았다!"고 항의한다.` + (obs ? OBS_TEXT : ''),
     options: [
       { key: 'legal', label: '정상 서브 — 서브 에이스', favors: att, apply: () => g.point(att, '서브 에이스!') },

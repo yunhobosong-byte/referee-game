@@ -56,11 +56,12 @@ const INCIDENTS = {
   tackle(g) {
     const att = g.poss, def = g.opp(att);
     const box = g.sport.goalBox(att);
-    const inBox = chance(0.38);
-    const at = inBox ? [rnd(box.x0 + 0.02, box.x1 - 0.03), rnd(box.y0 + 0.05, box.y1 - 0.05)] : [att === 'A' ? rnd(0.45, 0.8) : rnd(0.2, 0.55), rnd(0.15, 0.85)];
+    const h = g.holder, at = [h.x, h.y];
+    const inBox = at[0] >= box.x0 && at[0] <= box.x1 && at[1] >= box.y0 && at[1] <= box.y1;
     const truth = Math.random() < 0.45 ? 'clean' : (Math.random() < 0.72 ? 'foul' : 'yellow');
     const obs = chance(0.22);
-    const where = inBox ? '페널티 박스 안' : '하프라인 근처';
+    const attHalf = att === 'A' ? at[0] > 0.5 : at[0] < 0.5;
+    const where = inBox ? '페널티 박스 안' : Math.abs(at[0] - 0.5) < 0.12 ? '하프라인 근처' : attHalf ? `${g.teamName(def)} 진영` : `${g.teamName(att)} 진영`;
     return {
       title: '태클 경합', at, attack: att, truth, obstructed: obs,
       desc: `${where}에서 ${g.teamName(def)} 수비수가 슬라이딩 태클! ${g.teamName(att)} 공격수가 넘어졌다.` + (obs ? OBS_TEXT : ''),
@@ -148,7 +149,7 @@ const INCIDENTS = {
     const truth = chance(0.45) ? 'hand' : 'none';
     const obs = chance(0.22);
     return {
-      title: '핸드볼?', at: [rnd(box.x0 + 0.02, box.x1 - 0.04), rnd(box.y0 + 0.08, box.y1 - 0.08)], attack: att, truth, obstructed: obs,
+      title: '핸드볼?', at: [Math.min(box.x1 - 0.03, Math.max(box.x0 + 0.03, g.holder.x)), Math.min(box.y1 - 0.06, Math.max(box.y0 + 0.06, g.holder.y))], attack: att, truth, obstructed: obs,
       desc: `박스 안에서 ${g.teamName(att)}의 크로스가 ${g.teamName(def)} 수비수 몸에 맞았다. ${g.teamName(att)} 선수들이 손을 들며 항의한다.` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'hand', label: '핸드볼 — 페널티킥', favors: att, apply: () => g.setPiece(att, 0.78, '페널티킥') },
@@ -180,7 +181,7 @@ const INCIDENTS = {
     const obs = chance(0.2);
     const hoop = g.sport.goalPos(att);
     return {
-      title: '골밑 충돌', idle: 'nocall', at: [hoop[0] + (att === 'A' ? -0.1 : 0.1), rnd(0.35, 0.65)], attack: att, truth, obstructed: obs,
+      title: '골밑 충돌', idle: 'nocall', at: [g.holder.x, g.holder.y], attack: att, truth, obstructed: obs,
       desc: `${g.teamName(att)} 선수가 골밑으로 돌파${shooting ? '하며 슛을 시도하다' : '하다'} ${g.teamName(def)} 수비수와 부딪쳤다! 둘 다 바닥에 쓰러졌다.` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'block', label: '블로킹 — 수비 파울' + (shooting ? ' (자유투 2개)' : ''), favors: att, apply: () => shooting ? g.freeThrows(att, 2) : g.keep(att, '수비 파울, 공격권 유지') },
@@ -254,7 +255,7 @@ const INCIDENTS = {
     const truth = gap > 0.8 ? 'three' : 'two';
     const obs = chance(0.25);
     return {
-      title: '3점? 2점?', at: [g.sport.goalPos(att)[0] + (att === 'A' ? -0.25 : 0.25), rnd(0.25, 0.75)], attack: att, truth, obstructed: obs,
+      title: '3점? 2점?', at: [g.holder.x, g.holder.y], attack: att, truth, obstructed: obs,
       desc: `${g.teamName(att)} 선수의 라인 근처 장거리 슛이 림을 통과했다! 발이 3점 라인을 밟았을까?` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'three', label: '3점 인정', favors: att, apply: () => g.goal(att, 3, '3점슛 성공!') },
@@ -287,7 +288,7 @@ const INCIDENTS = {
     const obs = chance(0.25);
     const x = att === 'A' ? 1.0 : 0.0;
     return {
-      title: '인? 아웃?', at: [x, rnd(0.2, 0.8)], attack: att, truth, obstructed: obs,
+      title: '인? 아웃?', at: [x, g.ball.fly ? Math.min(0.97, Math.max(0.03, g.ball.fly.y1)) : 0.5], attack: att, truth, obstructed: obs,
       desc: `${g.teamName(att)}의 강스파이크가 ${g.teamName(def)} 코트 엔드라인 근처에 떨어졌다! 라인을 맞았을까?` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'in', label: '인 — 공격 팀 득점', favors: att, apply: () => g.point(att, '인! 스파이크 득점') },
@@ -318,7 +319,7 @@ const INCIDENTS = {
     const decoy = truth === 'clean' && chance(0.45); // 공이 네트에 맞아 흔들림 (선수 접촉 아님)
     const obs = chance(0.2);
     return {
-      title: '네트 터치?', at: [0.5, rnd(0.2, 0.8)], attack: att, truth, obstructed: obs,
+      title: '네트 터치?', at: [0.5, g.ball.fly ? g.ball.fly.y0 : 0.5], attack: att, truth, obstructed: obs,
       desc: `${g.teamName(att)}의 스파이크를 ${g.teamName(def)}가 블로킹으로 막아냈다! 그런데 ${g.teamName(att)} 쪽에서 네트를 건드렸다고 항의한다.` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'touch', label: '네트 터치 반칙 — 공격 팀 득점', favors: att, apply: () => g.point(att, '블로커 네트 터치') },
@@ -362,7 +363,7 @@ const INCIDENTS = {
     const obs = chance(0.22);
     const defl = truth === 'touch' ? rnd(0.08, 0.2) : 0;
     return {
-      title: '터치 아웃?', at: [att === 'A' ? 0.95 : 0.05, rnd(0.1, 0.9)], attack: att, truth, obstructed: obs,
+      title: '터치 아웃?', at: [att === 'A' ? 0.95 : 0.05, g.ball.fly ? Math.min(0.95, Math.max(0.05, g.ball.fly.y1)) : 0.5], attack: att, truth, obstructed: obs,
       desc: `${g.teamName(att)}의 스파이크가 블로킹 위를 지나 밖으로 나갔다. 블로커 손끝에 스쳤을까?` + (obs ? OBS_TEXT : ''),
       options: [
         { key: 'touch', label: '터치 아웃 — 공격 팀 득점', favors: att, apply: () => g.point(att, '터치 아웃!') },

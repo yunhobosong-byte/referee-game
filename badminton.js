@@ -124,7 +124,7 @@ INCIDENTS.servefault = function (g) {
   const truth = diff > 0 ? 'fault' : 'legal';
   const obs = chance(0.22);
   return {
-    title: '서비스 폴트?', at: [att === 'A' ? 0.3 : 0.7, 0.5], attack: att, truth, obstructed: obs,
+    title: '서비스 폴트?', at: g.ball.fly ? [g.ball.fly.x0, g.ball.fly.y0] : [att === 'A' ? 0.3 : 0.7, 0.5], attack: att, truth, obstructed: obs,
     desc: `${g.teamName(att)} 선수의 빠른 롱 서브가 그대로 득점으로 이어졌다. ${g.teamName(def)} 선수가 "서브가 높았다!"며 손을 든다.` + (obs ? OBS_TEXT : ''),
     options: [
       { key: 'legal', label: '정상 서브 — 서브 에이스', favors: att, apply: () => g.point(att, '서브 에이스!') },
@@ -163,7 +163,7 @@ INCIDENTS.overnet = function (g) {
   const truth = d > 0 ? 'over' : 'legal';
   const obs = chance(0.22);
   return {
-    title: '오버 더 네트?', at: [0.5, rnd(0.2, 0.8)], attack: att, truth, obstructed: obs,
+    title: '오버 더 네트?', at: [0.5, g.ball.fly ? g.ball.fly.y0 : 0.5], attack: att, truth, obstructed: obs,
     desc: `네트 앞 접전! ${g.teamName(att)} 선수가 네트 위로 뜬 셔틀콕을 그대로 내리꽂았다. ${g.teamName(def)} 선수는 "라켓이 넘어왔다!"고 항의한다.` + (obs ? OBS_TEXT : ''),
     options: [
       { key: 'legal', label: '정상 — 푸시 득점', favors: att, apply: () => g.point(att, '네트 앞 푸시 득점!') },

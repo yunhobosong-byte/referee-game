@@ -75,7 +75,10 @@ const API = {
     while ($('feed').children.length > 6) $('feed').firstChild.remove();
     setTimeout(() => d.remove(), 9000);
   },
-  addHype(n) { this.hype = Math.max(0, Math.min(100, this.hype + n)); },
+  addHype(n) {
+    if (n > 0 && !this.demo) n *= 1 - 0.5 * matchProgress(this); // 후반엔 관중이 덜 달아오른다
+    this.hype = Math.max(0, Math.min(100, this.hype + n));
+  },
   say(p, text) { if (p) this.bubbles.push({ p, text, life: 2.6 }); },
   // ---- 판정 결과 처리 (incidents.js에서 사용) ----
   goal(team, n, msg) {
@@ -287,22 +290,42 @@ function stepBall(g, dt) {
 
 // ---------------- 판정 ----------------
 // 판정 상황이 지금 경기 흐름과 맞는지: 서브 판정은 서브한 공이 날아갈 때만, 나머지는 랠리 중에만.
+function goalDist(g) {
+  const h = g.holder, goal = g.sport.goalPos(h.team);
+  return Math.hypot(goal[0] - h.x, (goal[1] - h.y) / g.sport.aspect);
+}
+// 판정 상황마다 "실제로 그런 장면인지" 위치 조건. 예: 오버 더 네트는 네트 앞에서 친 공일 때만.
+const nearNet = (g, d) => Math.abs(g.ball.fly.x0 - 0.5) < d;
+const INCIDENT_FITS = {
+  tackle: g => { const d = g.nearest(g.opp(g.poss), g.holder.x, g.holder.y); return d && Math.hypot(d.x - g.holder.x, (d.y - g.holder.y) / g.sport.aspect) < 0.12; },
+  offside: g => goalDist(g) < 0.3,
+  handball: g => goalDist(g) < 0.3,
+  charge: g => goalDist(g) < 0.22,
+  three: g => { const d = goalDist(g); return d > 0.17 && d < 0.33; },
+  net: g => nearNet(g, 0.15),
+  blockout: g => nearNet(g, 0.15),
+  overnet: g => nearNet(g, 0.12)
+};
+
 function incidentFits(g, id) {
   const serveOnly = (g.sport.serveIncidents || []).includes(id);
   if (g.sport.kind === 'net') {
     const f = g.ball.fly;
     if (!f) return false;
     if (!f.cross) return false; // 같은 팀 패스나 튕긴 뒤 선수에게 가는 공에서는 열지 않는다
-    return serveOnly ? !!f.serve : !f.serve;
-  }
-  return !!g.holder && !g.serving;
+    if (serveOnly ? !f.serve : f.serve) return false;
+  } else if (!g.holder || g.serving) return false;
+  return !INCIDENT_FITS[id] || !!INCIDENT_FITS[id](g);
 }
 
 // 판정 시간이 되면 상황을 먼저 정해 두고(pendingInc), 경기 흐름이 맞는 순간에 연다.
 function tryIncident(g) {
+  // 정해 둔 상황이 8초 넘게 안 나오면 다른 상황으로 바꾼다
+  if (g.pendingInc && g.t - g.pendingSince > 8) { g.lastInc = g.pendingInc; g.pendingInc = null; }
   if (!g.pendingInc) {
     const pool = g.sport.incidents.filter(id => id !== g.lastInc);
     g.pendingInc = pick(pool.length ? pool : g.sport.incidents);
+    g.pendingSince = g.t;
   }
   if (!incidentFits(g, g.pendingInc)) return;
   const id = g.pendingInc; g.pendingInc = null;
@@ -313,6 +336,10 @@ function openIncident(g, id) {
   g.lastInc = id;
   const inc = INCIDENTS[id](g);
   inc.replayed = false;
+  inc.attP = g.nearest(inc.attack, inc.at[0], inc.at[1]);
+  inc.defP = g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
+  const chip = t => `<span class="chip ${t}">${g.teamName(t)}</span>`;
+  $('dTeams').innerHTML = `${chip(inc.attack)}<em>공격</em><span class="vs">vs</span>${chip(g.opp(inc.attack))}<em>수비</em>`;
   g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME; g.clueT = 0;
   $('dTitle').textContent = inc.title;
   $('dDesc').textContent = inc.desc;
@@ -320,7 +347,7 @@ function openIncident(g, id) {
   const box = $('dOptions'); box.innerHTML = '';
   inc.options.forEach((o, i) => {
     const b = document.createElement('button');
-    b.innerHTML = `<kbd>${i + 1}</kbd>${o.label} <small>${o.favors ? '→ ' + g.teamName(o.favors) + ' 유리' : ''}</small>`;
+    b.innerHTML = `<kbd>${i + 1}</kbd>${o.label}${o.favors ? `<span class="fav ${o.favors}">${g.teamName(o.favors)} 유리</span>` : ''}`;
     b.onclick = () => decide(o.key);
     box.appendChild(b);
   });
@@ -331,6 +358,22 @@ function openIncident(g, id) {
   g.say(p1, pick(['심판! 파울이잖아요!', '봤죠? 봤죠?', '이건 반칙이에요!', '휘슬 불어요!']));
   const p2 = g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
   g.say(p2, pick(['깨끗했어요!', '아무것도 아니에요', '연기하는 거예요!', '공만 쳤어요']));
+}
+
+// 단서 화면 아래 띠: 어떤 색이 어느 팀인지
+const CLUE_H = 170;
+function drawClueLegend(g) {
+  const w = clueCv.width, y = CLUE_H;
+  cctx.fillStyle = '#0d1117'; cctx.fillRect(0, y, w, clueCv.height - y);
+  cctx.font = 'bold 12px sans-serif'; cctx.textBaseline = 'middle'; cctx.textAlign = 'left';
+  let x = 8;
+  [[g.inc.attack, '공격'], [g.opp(g.inc.attack), '수비']].forEach(([t, role]) => {
+    cctx.fillStyle = TEAMCOL[t]; cctx.beginPath(); cctx.arc(x + 6, y + 13, 6, 0, Math.PI * 2); cctx.fill();
+    const txt = `${g.teamName(t)} (${role})`;
+    cctx.fillStyle = '#e6edf3'; cctx.fillText(txt, x + 16, y + 13);
+    x += 16 + cctx.measureText(txt).width + 18;
+  });
+  cctx.textBaseline = 'alphabetic';
 }
 
 function updateReplayBtn(g) {
@@ -399,10 +442,17 @@ function decide(key, timedOut) {
 }
 
 // ---------------- 뒷돈 제안 ----------------
+// 경기 진행도 0~1: 시간, 이닝, 점수 중 가장 많이 진행된 값
+function matchProgress(g) {
+  const s = g.sport;
+  let prog = s.progress ? s.progress(g) : g.t / s.duration;
+  if (s.winPoints) prog = Math.max(prog, Math.max(g.score.A, g.score.B) / s.winPoints);
+  return Math.min(1, prog);
+}
+
 function maybeOffer(g) {
   const b = BRIBES[g.offerIdx];
-  let prog = g.sport.progress ? g.sport.progress(g) : g.t / g.sport.duration;
-  if (g.sport.winPoints) prog = Math.max(prog, Math.max(g.score.A, g.score.B) / g.sport.winPoints);
+  const prog = matchProgress(g);
   if (!b || prog < b.at) return;
   g.offerIdx++;
   const taken = g.bribes[0] && g.bribes[0].team;
@@ -509,13 +559,27 @@ function draw(now) {
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(bx, by + 2, pr * 0.45, pr * 0.3, 0, 0, Math.PI * 2); ctx.fill();
   ball(ctx, bx, by - lift, pr * (s.ballScale || 0.5), s.id === 'basketball' ? '#e8742a' : s.id === 'volleyball' ? '#ffeb99' : s.id === 'tabletennis' ? '#ffa64d' : '#fff');
 
-  // 판정 지점 강조
+  // 판정 지점 강조 + 관련 선수 두 명에 팀 이름표
   if (g.inc) {
     ctx.fillStyle = 'rgba(13,17,23,.45)'; ctx.fillRect(0, 0, W, H);
     const [ix, iy] = P(g.inc.at[0], g.inc.at[1]);
     const pulse = 18 + Math.sin(performance.now() / 150) * 5;
     ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(ix, iy, pulse, 0, Math.PI * 2); ctx.stroke();
+    [[g.inc.attP, '공격'], [g.inc.defP, '수비']].forEach(([p, role]) => {
+      if (!p || p.hidden) return;
+      const [x, y] = P(p.x, p.y);
+      ctx.fillStyle = TEAMCOL[p.team]; ctx.beginPath(); ctx.arc(x, y, pr, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(pr)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(p.num, x, y + 1); ctx.textBaseline = 'alphabetic';
+      const txt = `${g.teamName(p.team)} · ${role}`;
+      ctx.font = 'bold 12px sans-serif';
+      const tw = ctx.measureText(txt).width + 14, ty = y + pr + 8;
+      ctx.fillStyle = TEAMCOL[p.team];
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - tw / 2, ty, tw, 19, 9) : ctx.rect(x - tw / 2, ty, tw, 19); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, x, ty + 14);
+    });
   }
   // 말풍선
   ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
@@ -555,7 +619,8 @@ function frame(now) {
     if (g.mode === 'play') {
       g.t += dt;
       g.hypeSum += g.hype * dt;
-      g.hype = Math.max(0, g.hype - dt * 0.6);
+      // 후반으로 갈수록 관중이 빨리 식는다 (초반 초당 0.6 → 막판 약 2.1)
+      g.hype = Math.max(0, g.hype - dt * 0.6 * (1 + 2.5 * matchProgress(g) ** 1.5));
       g.sus = Math.max(0, g.sus - dt * 0.15);
       stepBall(g, dt);
       if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
@@ -567,7 +632,8 @@ function frame(now) {
       if (g.t >= s.duration || setOver || (s.done && s.done(g))) endGame(g, false);
     } else if (g.mode === 'decide') {
       g.decideT -= dt; g.clueT += dt;
-      g.inc.draw(cctx, clueCv.width, clueCv.height, g.clueT);
+      g.inc.draw(cctx, clueCv.width, CLUE_H, g.clueT);
+      drawClueLegend(g);
       if (g.decideT <= 0) { g.stats.timeouts++; decide(g.inc.idle || g.inc.options[0].key, true); }
     }
     for (const b of g.bubbles) b.life -= dt;
