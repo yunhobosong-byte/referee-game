@@ -52,9 +52,10 @@ const API = {
     for (const p of this.players) { p.x = p.hx; p.y = p.hy; }
     this.touches = 0;
     if (this.sport.kind === 'net') {
-      const server = this.teamPlayers(team)[4];
-      server.x = team === 'A' ? -0.04 : 1.04; server.y = team === 'A' ? 0.82 : 0.18;
-      this.give(server); this.touches = 2; this.serving = true;
+      const n = netCfg(this.sport);
+      const server = this.teamPlayers(team)[n.serveIdx];
+      [server.x, server.y] = n.servePos(team, this);
+      this.give(server); this.touches = n.passes; this.serving = true;
     } else if (this.sport.id === 'basketball') {
       const p = this.teamPlayers(team)[0];
       p.x = team === 'A' ? 0.03 : 0.97; p.y = 0.62;
@@ -169,6 +170,16 @@ function simInvasion(g, dt) {
   });
 }
 
+// 네트 종목 설정 (기본값 = 배구)
+const NET_DEFAULT = {
+  passes: 2, serveIdx: 4,
+  servePos: team => team === 'A' ? [-0.04, 0.82] : [1.04, 0.18],
+  target: team => [team === 'A' ? rnd(0.58, 0.96) : rnd(0.04, 0.42), rnd(0.06, 0.94)],
+  recv: [0.82, 0.62], err: 0.07, fly: [0.9, 0.5], arc: [0.12, 0.05], react: [0.25, 0.45],
+  errWords: ['공격 범실'], winWords: ['스파이크 득점!']
+};
+function netCfg(s) { return s.net ? Object.assign({}, NET_DEFAULT, s.net) : NET_DEFAULT; }
+
 function simNet(g, dt) {
   const s = g.sport;
   for (const p of g.players) {
@@ -181,7 +192,8 @@ function simNet(g, dt) {
   g.ball.x = h.x; g.ball.y = h.y;
   g.actT -= dt; if (g.actT > 0) return;
   const team = h.team, other = g.opp(team);
-  if (g.touches < 2) {
+  const n = netCfg(s);
+  if (g.touches < n.passes) {
     g.touches++;
     const mates = g.teamPlayers(team).filter(p => p !== h);
     const target = g.touches === 1 ? mates.find(p => p.i === 1) || mates[0] : pick(mates.filter(p => p.i < 3));
@@ -190,15 +202,15 @@ function simNet(g, dt) {
   }
   // 공격 / 서브: 상대 코트로
   const serve = g.serving; g.serving = false;
-  const tx = team === 'A' ? rnd(0.58, 0.96) : rnd(0.04, 0.42), ty = rnd(0.06, 0.94);
+  const [tx, ty] = n.target(team, serve);
   const recv = g.nearest(other, tx, ty);
   g.ball.fly = null;
-  fly(g, tx, ty, serve ? 0.9 : 0.5, serve ? 0.12 : 0.05, () => {
+  fly(g, tx, ty, serve ? n.fly[0] : n.fly[1], serve ? n.arc[0] : n.arc[1], () => {
     const r = Math.random();
-    const recvProb = serve ? 0.82 : 0.62;
-    if (r < recvProb) { g.touches = 0; g.give(recv); g.actT = rnd(0.25, 0.45); }
-    else if (r < recvProb + 0.07) g.point(other, serve ? '서브 범실' : '공격 범실');
-    else g.point(team, serve ? '서브 에이스!' : '스파이크 득점!');
+    const recvProb = serve ? n.recv[0] : n.recv[1];
+    if (r < recvProb) { g.touches = 0; g.give(recv); g.actT = rnd(...n.react); }
+    else if (r < recvProb + n.err) g.point(other, serve ? '서브 범실' : pick(n.errWords));
+    else g.point(team, serve ? '서브 에이스!' : pick(n.winWords));
   });
   g.ball.fly.receiver = recv;
 }
@@ -318,7 +330,8 @@ function decide(key, timedOut) {
 // ---------------- 뒷돈 제안 ----------------
 function maybeOffer(g) {
   const b = BRIBES[g.offerIdx];
-  const prog = g.sport.progress ? g.sport.progress(g) : g.t / g.sport.duration;
+  let prog = g.sport.progress ? g.sport.progress(g) : g.t / g.sport.duration;
+  if (g.sport.winPoints) prog = Math.max(prog, Math.max(g.score.A, g.score.B) / g.sport.winPoints);
   if (!b || prog < b.at) return;
   g.offerIdx++;
   const taken = g.bribes[0] && g.bribes[0].team;
@@ -524,6 +537,7 @@ function toMenu() {
   ['result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.add('hidden');
   $('feed').innerHTML = '';
+  $('rules').classList.remove('collapsed');
   buildMenu(); $('menu').classList.remove('hidden');
 }
 
@@ -531,6 +545,7 @@ function start() {
   setPaused(false);
   ['menu', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.remove('hidden');
+  $('rules').classList.add('collapsed'); // 경기 중에는 접어서 경기장을 가리지 않게
   $('feed').innerHTML = '';
   G = newGame(sportId);
   G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
