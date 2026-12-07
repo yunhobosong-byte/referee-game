@@ -53,6 +53,7 @@ SPORTS.badminton = {
     line(ctx, [P(0.5, -0.06), P(0.5, 1.06)]); ctx.setLineDash([]);
   },
   incidents: ['shuttleline', 'servefault', 'overnet'],
+  serveIncidents: ['servefault'],
   rules: `
     <h4>기본 규칙</h4>
     <ul>

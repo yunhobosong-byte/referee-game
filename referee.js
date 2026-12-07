@@ -258,6 +258,7 @@ function netHit(g, h, serve) {
   fly(g, tx, ty, dur, arc, then);
   g.ball.fly.receiver = recv;
   g.ball.fly.serve = serve;
+  g.ball.fly.cross = true;
 }
 
 function moveAll(g, dt, speed, skip) {
@@ -282,9 +283,31 @@ function stepBall(g, dt) {
 }
 
 // ---------------- 판정 ----------------
-function openIncident(g) {
-  const pool = g.sport.incidents.filter(id => id !== g.lastInc);
-  const id = pick(pool); g.lastInc = id;
+// 판정 상황이 지금 경기 흐름과 맞는지: 서브 판정은 서브한 공이 날아갈 때만, 나머지는 랠리 중에만.
+function incidentFits(g, id) {
+  const serveOnly = (g.sport.serveIncidents || []).includes(id);
+  if (g.sport.kind === 'net') {
+    const f = g.ball.fly;
+    if (!f) return false;
+    if (!f.cross) return false; // 같은 팀 패스나 튕긴 뒤 선수에게 가는 공에서는 열지 않는다
+    return serveOnly ? !!f.serve : !f.serve;
+  }
+  return !!g.holder && !g.serving;
+}
+
+// 판정 시간이 되면 상황을 먼저 정해 두고(pendingInc), 경기 흐름이 맞는 순간에 연다.
+function tryIncident(g) {
+  if (!g.pendingInc) {
+    const pool = g.sport.incidents.filter(id => id !== g.lastInc);
+    g.pendingInc = pick(pool.length ? pool : g.sport.incidents);
+  }
+  if (!incidentFits(g, g.pendingInc)) return;
+  const id = g.pendingInc; g.pendingInc = null;
+  openIncident(g, id);
+}
+
+function openIncident(g, id) {
+  g.lastInc = id;
   const inc = INCIDENTS[id](g);
   inc.replayed = false;
   g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME; g.clueT = 0;
@@ -533,9 +556,8 @@ function frame(now) {
       stepBall(g, dt);
       if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
       g.nextInc -= dt;
-      const ready = g.sport.kind === 'net' ? g.ball.fly && !g.ball.fly.serve : g.holder && !g.serving;
-      if (g.nextInc <= 0 && ready) openIncident(g);
-      else maybeOffer(g);
+      if (g.nextInc <= 0) tryIncident(g);
+      if (g.mode === 'play') maybeOffer(g);
       const s = g.sport;
       const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints && Math.abs(g.score.A - g.score.B) >= 2;
       if (g.t >= s.duration || setOver || (s.done && s.done(g))) endGame(g, false);

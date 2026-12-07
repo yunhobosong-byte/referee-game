@@ -39,6 +39,7 @@ SPORTS.tabletennis = {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; line(ctx, [P(0.5, -0.09), P(0.5, 1.09)]);
   },
   incidents: ['edgeball', 'netlet', 'toss'],
+  serveIncidents: ['netlet', 'toss'],
   rules: `
     <h4>기본 규칙</h4>
     <ul>
