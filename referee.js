@@ -67,8 +67,8 @@ const API = {
   },
   feed(txt, cls) {
     const d = document.createElement('div'); d.textContent = txt; if (cls) d.className = cls;
-    $('feed').prepend(d);
-    while ($('feed').children.length > 6) $('feed').lastChild.remove();
+    $('feed').append(d); // 새 해설은 아래에 붙고, 넘치면 가장 오래된 위쪽부터 지운다
+    while ($('feed').children.length > 6) $('feed').firstChild.remove();
     setTimeout(() => d.remove(), 9000);
   },
   addHype(n) { this.hype = Math.max(0, Math.min(100, this.hype + n)); },
