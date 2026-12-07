@@ -85,12 +85,12 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 6px; }
 
 /* overlays */
 .overlay { position: absolute; inset: 0; background: rgba(13,17,23,.82); display: flex; align-items: center; justify-content: center; z-index: 5; }
-.card { background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 28px 32px; width: min(720px, 94vw); text-align: center; }
+.card { background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 28px 32px; width: min(780px, 94vw); text-align: center; }
 .card h1 { font-size: 34px; margin-bottom: 8px; }
 .card .sub { color: #8b949e; line-height: 1.6; margin-bottom: 18px; }
 .card h3 { font-size: 13px; color: #58a6ff; margin-bottom: 10px; letter-spacing: 1px; }
 #sportPick { display: flex; gap: 10px; justify-content: center; margin-bottom: 18px; flex-wrap: wrap; }
-#sportPick button { background: #21262d; color: #e6edf3; border: 2px solid #30363d; padding: 14px 8px; border-radius: 10px; width: 116px; }
+#sportPick button { background: #21262d; color: #e6edf3; border: 2px solid #30363d; padding: 14px 6px; border-radius: 10px; width: 104px; }
 #sportPick button .ic { font-size: 30px; display: block; margin-bottom: 4px; }
 #sportPick button small { display: block; color: #8b949e; font-size: 11px; margin-top: 3px; }
 #sportPick button.on { border-color: #1f6feb; background: #0c2d6b; }

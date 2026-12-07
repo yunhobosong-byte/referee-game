@@ -49,6 +49,7 @@ const API = {
   },
   give(p) { this.holder = p; this.poss = p.team; this.ball.fly = null; this.ball.x = p.x; this.ball.y = p.y; this.actT = rnd(...this.sport.passTime); },
   kickoff(team) {
+    if (!this.firstServer) this.firstServer = team; // 탁구처럼 서브를 번갈아 하는 종목용
     for (const p of this.players) { p.x = p.hx; p.y = p.hy; }
     this.touches = 0;
     if (this.sport.kind === 'net') {
@@ -84,7 +85,8 @@ const API = {
     this.score[team] += 1;
     this.feed(`${this.teamName(team)} 득점 — ${msg}`, 'goal');
     this.addHype(5);
-    this.kickoff(team);
+    const st = this.sport.net && this.sport.net.serveTeam;
+    this.kickoff(st ? st(this, team) : team);
   },
   turnover(team, msg) {
     if (msg) this.feed(msg);
@@ -184,7 +186,10 @@ function simNet(g, dt) {
   const s = g.sport;
   for (const p of g.players) {
     p.tx = p.hx; p.ty = p.hy;
-    if (g.ball.fly && g.ball.fly.receiver === p) { p.tx = g.ball.fly.x1; p.ty = g.ball.fly.y1; }
+    if (g.ball.fly && g.ball.fly.receiver === p) {
+      // 탁구처럼 테이블에 튕기는 종목은 테이블 뒤에서 옆으로만 따라간다
+      if (s.net && s.net.bounce) p.ty = g.ball.fly.y1; else { p.tx = g.ball.fly.x1; p.ty = g.ball.fly.y1; }
+    }
   }
   moveAll(g, dt, s.speed, g.serving ? g.holder : null);
   // 공을 들고 있는 건 서브 직전뿐이다. 랠리 중에는 받자마자 바로 쳐서 넘긴다(netHit).
@@ -216,7 +221,27 @@ function netHit(g, h, serve) {
   const recv = g.nearest(other, tx, ty);
   const r = Math.random();
   let then;
-  if (r < recvProb) {
+  if (n.bounce) {
+    // 공은 상대 테이블(tx, ty)에 한 번 튕긴 뒤 선수에게 가거나(리시브) 선수를 지나친다(득점)
+    if (r < recvProb) {
+      then = () => {
+        fly(g, recv.x, recv.y, n.after, 0.04, () => { g.touches = 0; netHit(g, recv, false); });
+        g.ball.fly.receiver = recv;
+      };
+    } else if (r < recvProb + n.err) {
+      const word = serve ? '서브 범실' : pick(n.errWords);
+      if (word.includes('네트')) tx = team === 'A' ? 0.46 : 0.54;
+      else if (chance(0.5)) ty = chance(0.5) ? -0.12 : 1.12;
+      else tx = team === 'A' ? 1.15 : -0.15;
+      then = () => g.point(other, word);
+    } else {
+      const word = serve ? '서브 에이스!' : pick(n.winWords);
+      then = () => {
+        const away = Math.abs(recv.y - ty) < 0.3 ? (ty < 0.5 ? -0.2 : 1.2) : ty + (ty - 0.5) * 0.6;
+        fly(g, team === 'A' ? 1.35 : -0.35, away, n.after, 0.04, () => g.point(team, word));
+      };
+    }
+  } else if (r < recvProb) {
     const reach = s.speed * dur * 0.9;
     const dx = tx - recv.x, dy = (ty - recv.y) / s.aspect, d = Math.hypot(dx, dy);
     if (d > reach) { tx = recv.x + dx / d * reach; ty = recv.y + dy / d * reach * s.aspect; }
@@ -429,7 +454,7 @@ function draw() {
   // 골대(축구)
   if (!G) return;
   const g = G;
-  const pr = Math.max(7, r.w * (s.id === 'soccer' ? 0.011 : 0.016));
+  const pr = Math.max(7, r.w * (s.playerScale || (s.id === 'soccer' ? 0.011 : 0.016)));
 
   // 심판(나)
   g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
@@ -455,7 +480,7 @@ function draw() {
   const [bx, by] = P(g.ball.x, g.ball.y);
   const lift = g.ball.h * r.h;
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(bx, by + 2, pr * 0.45, pr * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-  ball(ctx, bx, by - lift, pr * 0.5, s.id === 'basketball' ? '#e8742a' : s.id === 'volleyball' ? '#ffeb99' : '#fff');
+  ball(ctx, bx, by - lift, pr * (s.ballScale || 0.5), s.id === 'basketball' ? '#e8742a' : s.id === 'volleyball' ? '#ffeb99' : s.id === 'tabletennis' ? '#ffa64d' : '#fff');
 
   // 판정 지점 강조
   if (g.inc) {
