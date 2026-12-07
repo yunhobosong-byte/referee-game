@@ -1,25 +1,33 @@
-// 배드민턴 단식: 종목 정의와 판정 상황. 진행은 referee.js의 네트 종목 로직(simNet)을 설정값으로 재사용한다.
+// 배드민턴 복식(2 대 2): 종목 정의와 판정 상황. 진행은 referee.js의 네트 종목 로직(simNet)을 설정값으로 재사용한다.
 'use strict';
 
 const BD = { singleY: [0.075, 0.925], shortX: [0.352, 0.648] };
 
 SPORTS.badminton = {
-  id: 'badminton', name: '배드민턴', icon: '🏸', blurb: '단식 · 21점 1게임',
+  id: 'badminton', name: '배드민턴', icon: '🏸', blurb: '복식 2 대 2 · 21점',
   teams: ['김해 셔틀스', '청주 윙스'],
-  kind: 'net', aspect: 13.4 / 6.1, perSide: 1, pad: [0.05, 0.12],
-  formation: [[0.25, 0.5]],
+  kind: 'net', aspect: 13.4 / 6.1, perSide: 2, pad: [0.05, 0.12],
+  // 0번은 오른쪽, 1번은 왼쪽 코트를 맡는다 (A팀은 +x를 보고 있으므로 오른쪽 = +y)
+  formation: [[0.26, 0.72], [0.26, 0.28]],
   passTime: [0.25, 0.45], speed: 0.38,
   duration: 260, winPoints: 21,
   net: {
-    passes: 0, serveIdx: 0,
+    passes: 0,
+    // 짝수 점수면 오른쪽 코트 선수(0번), 홀수면 왼쪽 코트 선수(1번)가 서브한다
+    serverIdx(team, g) { return g.score[team] % 2 === 0 ? 0 : 1; },
     servePos(team, g) {
-      const even = g.score[team] % 2 === 0; // 짝수 점수면 오른쪽 코트에서 서브
-      return team === 'A' ? [0.3, even ? 0.68 : 0.32] : [0.7, even ? 0.32 : 0.68];
+      const even = g.score[team] % 2 === 0;
+      return team === 'A' ? [0.32, even ? 0.66 : 0.34] : [0.68, even ? 0.34 : 0.66];
     },
-    target(team, serve) {
-      const x = serve ? rnd(0.68, 0.97) : rnd(0.56, 0.97);
-      const y = rnd(BD.singleY[0] + 0.02, BD.singleY[1] - 0.02);
-      return [team === 'A' ? x : 1 - x, y];
+    target(team, serve, h) {
+      if (serve) {
+        // 대각선 서비스 코트: 숏 서비스 라인 ~ 복식 롱 서비스 라인, 센터 라인 반대편
+        const x = rnd(0.67, 0.93);
+        const y = h.y > 0.5 ? rnd(0.04, 0.47) : rnd(0.53, 0.96);
+        return [team === 'A' ? x : 1 - x, y];
+      }
+      const x = rnd(0.56, 0.98);
+      return [team === 'A' ? x : 1 - x, rnd(0.03, 0.97)];
     },
     recv: [0.94, 0.9], err: 0.06, fly: [0.8, 0.6], arc: [0.18, 0.1],
     errWords: ['셔틀콕이 네트에 걸림', '셔틀콕이 라인 밖으로'],
@@ -49,8 +57,8 @@ SPORTS.badminton = {
     <h4>기본 규칙</h4>
     <ul>
       <li>셔틀콕이 상대 코트 바닥에 떨어지면 <b>1점</b>. 먼저 <b>21점</b>을 내면(2점 차 이상) 게임을 이깁니다.</li>
-      <li>단식은 안쪽 사이드라인과 맨 뒤 라인 안이 코트입니다. 한 번에 바로 넘겨야 합니다.</li>
-      <li>점수가 짝수면 오른쪽, 홀수면 왼쪽 서비스 코트에서 서브합니다.</li>
+      <li>복식은 <b>바깥 사이드라인</b>과 맨 뒤 라인 안이 코트입니다. 두 선수 중 누구든 한 번에 바로 넘겨야 합니다.</li>
+      <li>서브는 점수가 짝수면 오른쪽, 홀수면 왼쪽 서비스 코트의 선수가 하고, <b>대각선</b> 서비스 코트로 넣습니다. 복식 서브는 맨 뒤 라인이 아니라 그 안쪽 <b>롱 서비스 라인</b>까지만 인입니다.</li>
     </ul>
     <h4>심판이 판정할 것</h4>
     <ul>
@@ -81,7 +89,7 @@ INCIDENTS.shuttleline = function (g) {
   const truth = off <= 7 ? 'in' : 'out';
   const obs = chance(0.22);
   const which = pick(['사이드라인', '엔드라인']);
-  const y = which === '사이드라인' ? pick([BD.singleY[0], BD.singleY[1]]) : rnd(0.2, 0.8);
+  const y = which === '사이드라인' ? pick([0, 1]) : rnd(0.2, 0.8);
   return {
     title: '인? 아웃?', at: [att === 'A' ? (which === '엔드라인' ? 1 : rnd(0.65, 0.9)) : (which === '엔드라인' ? 0 : rnd(0.1, 0.35)), y], attack: att, truth, obstructed: obs,
     desc: `${g.teamName(att)}의 강한 스매시가 ${g.teamName(def)} 코트 ${which} 근처에 꽂혔다! 상대는 손도 못 댔다.` + (obs ? OBS_TEXT : ''),

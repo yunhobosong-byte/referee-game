@@ -53,7 +53,7 @@ const API = {
     this.touches = 0;
     if (this.sport.kind === 'net') {
       const n = netCfg(this.sport);
-      const server = this.teamPlayers(team)[n.serveIdx];
+      const server = this.teamPlayers(team)[n.serverIdx ? n.serverIdx(team, this) : n.serveIdx];
       [server.x, server.y] = n.servePos(team, this);
       this.give(server); this.touches = n.passes; this.serving = true;
     } else if (this.sport.id === 'basketball') {
@@ -212,7 +212,7 @@ function netHit(g, h, serve) {
   }
   const dur = serve ? n.fly[0] : n.fly[1], arc = serve ? n.arc[0] : n.arc[1];
   const recvProb = serve ? n.recv[0] : n.recv[1];
-  let [tx, ty] = n.target(team, serve);
+  let [tx, ty] = n.target(team, serve, h);
   const recv = g.nearest(other, tx, ty);
   const r = Math.random();
   let then;
