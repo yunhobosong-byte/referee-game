@@ -105,6 +105,8 @@ function bbNextBatter(g) {
   p.hidden = false; p.leaveT = 0;
   p.x = BB.home[0] - 0.035; p.y = BB.home[1]; p.hx = p.x; p.hy = p.y;
   b.batter = p; b.balls = 0; b.strikes = 0;
+  b.runT = 0; b.batRunner = null; // 새 타자는 방망이를 들고 들어선다
+  if (b.droppedBat) b.droppedBat.t = Math.max(b.droppedBat.t, BAT_LIE - 0.35); // 앞 타자가 놓고 간 방망이는 치움
   bbWait(g);
 }
 
@@ -120,6 +122,7 @@ function bbOut(g, msg) {
   b.outs++;
   if (msg) g.feed(`${msg} (${b.outs}아웃)`);
   if (b.batter) { b.batter.hidden = true; b.batter = null; }
+  b.runT = 0;
   if (b.outs >= 3) {
     b.phase = 'swap'; b.timer = 1.4; g.holder = null;
     g.feed('쓰리 아웃, 공수 교대');
@@ -202,7 +205,8 @@ function bbInPlay(g) {
   const tx = BB.home[0] + Math.cos(ang) * dist * 0.8, ty = BB.home[1] + Math.sin(ang) * dist;
   const fielder = g.nearest(bbField(g), tx, ty);
   fielder.tx = tx; fielder.ty = ty; fielder.chase = true;
-  if (b.batter) { b.batter.hx = BB.bases[0][0]; b.batter.hy = BB.bases[0][1]; }
+  // 타자는 스윙을 끝까지 마친 뒤 방망이를 내려놓고 1루로 달린다 (simBat 에서 처리)
+  if (b.batter) b.runT = BAT_SWING + 0.15;
   b.phase = 'play';
   fly(g, tx, ty, kind === 'ground' ? 0.7 : 1.1, kind === 'ground' ? 0 : n === 4 ? 0.5 : 0.25, () => {
     fielder.chase = false;
@@ -215,6 +219,16 @@ function bbInPlay(g) {
 function simBat(g, dt) {
   const b = g.bb;
   if (b.swingT > 0) b.swingT -= dt;
+  if (b.runT > 0) {
+    b.runT -= dt;
+    if (b.runT <= 0 && b.batter) {
+      const p = b.batter;
+      b.droppedBat = { x: p.x, y: p.y, t: 0 };
+      b.batRunner = p;
+      p.hx = BB.bases[0][0]; p.hy = BB.bases[0][1];
+    }
+  }
+  if (b.droppedBat && (b.droppedBat.t += dt) > BAT_LIE) b.droppedBat = null;
   for (const p of g.players) {
     if (p.leaveT > 0) { p.leaveT -= dt; if (p.leaveT <= 0) { p.hidden = true; [p.x, p.y] = BB.dugout[p.team]; } continue; }
     if (!p.chase) { p.tx = p.hx; p.ty = p.hy; }
@@ -237,22 +251,13 @@ function simBat(g, dt) {
 // ---------------- 방망이 ----------------
 const BAT_SWING = 0.35; // 스윙에 걸리는 시간(초)
 // 타자 손에 든 방망이. 평소엔 어깨 뒤로 세워 들고, 스윙하면 투수 쪽을 지나 앞으로 돌아간다.
-function bbDrawBat(ctx, g, P, pr) {
-  const b = g.bb, p = b && b.batter;
-  if (!p || p.hidden) return;
-  const [x, y] = P(p.x, p.y);
-  const hx = x + pr * 0.75, hy = y - pr * 0.15; // 손 위치: 홈플레이트 쪽
-  const rest = -2.35, finish = 0.7;
-  let ang = rest;
-  if (b.swingT > 0) {
-    const k = 1 - b.swingT / BAT_SWING;
-    ang = rest + (finish - rest) * (1 - (1 - k) * (1 - k));
-  }
-  const len = pr * 3.8; const th = pr * 1.35; // 길이·굵기
-  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
-  // 그림자
-  ctx.fillStyle = 'rgba(0,0,0,.3)';
-  ctx.beginPath(); ctx.moveTo(2, 2); ctx.lineTo(len * 0.45 + 2, -th * 0.12 + 2); ctx.lineTo(len + 2, -th * 0.3 + 2); ctx.lineTo(len + 2, th * 0.3 + 2); ctx.lineTo(len * 0.45 + 2, th * 0.12 + 2); ctx.closePath(); ctx.fill();
+const BAT_LIE = 3.2;  // 내려놓은 방망이가 땅에 남아 있는 시간(초)
+const BAT_REST = -2.35, BAT_FINISH = 0.7; // 방망이 각도: 어깨 뒤로 세움 → 스윙 끝
+
+// 방망이 모양 (손잡이 끝이 원점, +x 방향으로 뻗음)
+function bbBatShape(ctx, len, th, sh) {
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; // 그림자
+  ctx.beginPath(); ctx.moveTo(sh, sh); ctx.lineTo(len * 0.45 + sh, -th * 0.12 + sh); ctx.lineTo(len + sh, -th * 0.3 + sh); ctx.lineTo(len + sh, th * 0.3 + sh); ctx.lineTo(len * 0.45 + sh, th * 0.12 + sh); ctx.closePath(); ctx.fill();
   // 손잡이는 가늘고 끝(배럴)은 굵게
   const gr = ctx.createLinearGradient(0, -th * 0.3, 0, th * 0.3);
   gr.addColorStop(0, '#e8c48a'); gr.addColorStop(0.5, '#c8954f'); gr.addColorStop(1, '#8a5a2b');
@@ -261,10 +266,44 @@ function bbDrawBat(ctx, g, P, pr) {
   ctx.arc(len, 0, th * 0.28, -Math.PI / 2, Math.PI / 2); ctx.quadraticCurveTo(len * 0.7, th * 0.3, len * 0.45, th * 0.12); ctx.lineTo(0, th * 0.1); ctx.closePath();
   ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#5c3a17'; ctx.beginPath(); ctx.arc(-th * 0.05, 0, th * 0.16, 0, Math.PI * 2); ctx.fill(); // 노브
+}
+
+// 타자 손에 든 방망이. 평소엔 어깨 뒤로 세워 들고, 스윙하면 투수 쪽을 지나 앞으로 돌아간다.
+// 공을 친 뒤에는 방망이를 옆으로 던져 놓고 달리므로, 땅에 떨어진 방망이를 따로 그린다.
+function bbDrawBat(ctx, g, P, pr) {
+  const b = g.bb;
+  if (!b) return;
+  const len = pr * 3.8, th = pr * 1.35; // 길이·굵기
+  const d = b.droppedBat;
+  if (d) {
+    // 손에서 놓은 방망이: 빙글 돌며 옆으로 떨어져 한 번 튀고, 잠시 뒤 사라진다
+    const [x, y] = P(d.x, d.y);
+    const k = Math.min(1, d.t / 0.45), e = 1 - (1 - k) * (1 - k);
+    const sx = x + pr * 0.75, sy = y - pr * 0.15;      // 놓는 순간의 손 위치
+    const ex = x - pr * 2.2, ey = y + pr * 1.5;        // 떨어진 자리 (타석 뒤쪽, 포수 옆)
+    const hop = Math.sin(k * Math.PI) * pr * 1.4 + (k > 0.7 ? Math.sin((k - 0.7) / 0.3 * Math.PI) * pr * 0.25 : 0);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (BAT_LIE - d.t) / 0.5);
+    ctx.translate(sx + (ex - sx) * e, sy + (ey - sy) * e - hop);
+    ctx.rotate(BAT_FINISH + (Math.PI * 3 - 0.4) * e); // 한 바퀴 반 돌고 왼쪽으로 비스듬히 눕는다
+    bbBatShape(ctx, len, th, 2 + hop * 0.5);
+    ctx.restore();
+  }
+  const p = b.batter;
+  if (!p || p.hidden || p === b.batRunner) return;
+  const [x, y] = P(p.x, p.y);
+  const hx = x + pr * 0.75, hy = y - pr * 0.15; // 손 위치: 홈플레이트 쪽
+  let ang = BAT_REST;
+  if (b.swingT > 0) {
+    const k = 1 - b.swingT / BAT_SWING;
+    ang = BAT_REST + (BAT_FINISH - BAT_REST) * (1 - (1 - k) * (1 - k));
+  } else if (b.runT > 0) ang = BAT_FINISH; // 친 직후: 스윙을 끝낸 자세로 잠깐 멈춤
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+  bbBatShape(ctx, len, th, 2);
   ctx.restore();
   if (b.swingT > 0 && b.swingT < BAT_SWING * 0.7) { // 스윙 궤적
     ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(hx, hy, len * 0.95, rest, ang); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, hy, len * 0.95, BAT_REST, ang); ctx.stroke();
   }
 }
 
