@@ -620,8 +620,8 @@ function frame(now) {
     if (g.mode === 'play') {
       g.t += dt;
       g.hypeSum += g.hype * dt;
-      // 후반으로 갈수록 관중이 빨리 식는다 (초반 초당 0.6 → 막판 약 2.1)
-      g.hype = Math.max(0, g.hype - dt * 0.6 * (1 + 2.5 * matchProgress(g) ** 1.5));
+      // 후반으로 갈수록 관중이 조금 더 빨리 식는다 (초반 초당 0.25 → 막판 약 0.8)
+      g.hype = Math.max(0, g.hype - dt * 0.25 * (1 + 2.2 * matchProgress(g) ** 1.5));
       g.sus = Math.max(0, g.sus - dt * 0.15);
       stepBall(g, dt);
       if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
