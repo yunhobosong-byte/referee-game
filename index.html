@@ -16,6 +16,8 @@
       <span class="team b"><b id="nameB">원정</b><i></i></span>
       <span id="clock">00:00</span>
       <button id="pauseBtn" class="hidden" title="일시정지 (P / Esc)">⏸ 멈춤</button>
+      <button id="camBtn" class="hidden" title="카메라 시점 바꾸기 (V)">📺 중계 시점</button>
+      <button id="soundBtn" class="hidden" title="소리 켜기/끄기 (M)">🔊 소리</button>
     </div>
     <div id="meters">
       <div class="meter" title="정확하게 판정한 비율"><label>정확도</label><div class="bar"><span id="mAcc"></span></div><em id="vAcc">-</em></div>
@@ -26,6 +28,7 @@
   </header>
 
   <main id="stage">
+    <canvas id="field3d"></canvas>
     <canvas id="field"></canvas>
     <div id="feed"></div>
 
@@ -42,7 +45,7 @@
       </div>
       <div id="dTeams"></div>
       <p id="dDesc"></p>
-      <canvas id="clue" width="300" height="196"></canvas>
+      <div class="clueBox"><canvas id="clue3d" width="300" height="170"></canvas><canvas id="clue" width="300" height="196"></canvas></div>
       <p id="dReplay" class="hidden"></p>
       <div id="dOptions"></div>
       <button id="dReplayBtn">비디오 판독 (R) · <span id="replaysLeft">2</span>회 남음</button>
@@ -64,7 +67,7 @@
         <h3>종목 선택</h3>
         <div id="sportPick"></div>
         <button id="startBtn" class="primary">경기 시작</button>
-        <p class="hint">판정: 숫자 키 1·2·3 · 비디오 판독: R · 규칙은 왼쪽 아래에서 확인하세요</p>
+        <p class="hint">판정: 숫자 키 1·2·3 · 비디오 판독: R · 카메라 시점: V · 소리: M · 규칙은 왼쪽 아래에서 확인하세요</p>
       </div>
     </section>
 
@@ -103,6 +106,7 @@
     </section>
   </main>
 </div>
+<script src="lib/three.min.js"></script>
 <script src="sports.js"></script>
 <script src="incidents.js"></script>
 <script src="baseball.js"></script>
@@ -110,6 +114,12 @@
 <script src="tabletennis.js"></script>
 <script src="terms.js"></script>
 <script src="arena.js"></script>
+<script src="fig3d.js"></script>
+<script src="view3d.js"></script>
+<script src="clue3d.js"></script>
+<script src="scenes3d.js"></script>
+<script src="stage.js"></script>
+<script src="sfx.js"></script>
 <script src="referee.js"></script>
 </body>
 </html>

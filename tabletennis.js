@@ -70,6 +70,7 @@ INCIDENTS.edgeball = function (g) {
       { key: 'side', label: '사이드 — 실점', favors: def, apply: () => g.point(def, '사이드에 맞음') }
     ],
     replay: truth === 'edge' ? '판독: 공이 윗면 모서리를 스치고 위로 튀었다. 엣지.' : '판독: 윗면보다 아래, 테이블 옆면에 맞고 아래로 떨어졌다. 사이드.',
+    draw3d(K, ctx, w, h, t) { SC3.edgeball(K, ctx, t, { truth, off, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#3a1a24');
       // 테이블 단면: 윗면은 y=100, 옆면은 x=190
@@ -108,6 +109,7 @@ INCIDENTS.netlet = function (g) {
       { key: 'let', label: '렛 — 서브 다시', favors: def, apply: () => { g.feed('렛! 점수 없이 서브를 다시 합니다'); g.kickoff(att); } }
     ],
     replay: truth === 'let' ? '판독: 공이 네트 위 띠를 스쳤다. 렛, 서브 다시.' : '판독: 공과 네트 사이에 틈이 있다. 정상 서브.',
+    draw3d(K, ctx, w, h, t) { SC3.netlet(K, ctx, t, { truth, clear, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#3a1a24');
       ctx.fillStyle = '#1d5fa8'; ctx.fillRect(0, 130, w, 10);
@@ -146,6 +148,7 @@ INCIDENTS.toss = function (g) {
       { key: 'fault', label: '서브 폴트 — 상대 득점', favors: def, apply: () => g.point(def, '토스 높이 부족, 서브 폴트') }
     ],
     replay: truth === 'legal' ? '판독: 공이 16cm 선보다 높이 올라갔다. 정상 서브.' : '판독: 공이 16cm 선까지 올라가지 않았다. 서브 폴트.',
+    draw3d(K, ctx, w, h, t) { SC3.toss(K, ctx, t, { d, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#3a1a24');
       const palmY = 140, lineY = 92, peak = lineY - d, x = 150;

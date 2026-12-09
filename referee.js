@@ -20,7 +20,7 @@ function newGame(id, demo) {
   const g = {
     demo: !!demo, sport: s, t: 0, mode: 'play', score: { A: 0, B: 0 }, cards: { A: 0, B: 0 },
     players: [], ball: { x: 0.5, y: 0.5, fly: null, h: 0 }, holder: null, poss: 'A', touches: 0,
-    actT: 1, nextInc: rnd(5, 8), lastInc: null, inc: null, decideT: 0, clueT: 0,
+    actT: 1, clock: 0, nextInc: rnd(5, 8), lastInc: null, inc: null, decideT: 0, clueT: 0,
     replays: 2, stats: { calls: 0, correct: 0, wrong: 0, wrongFor: { A: 0, B: 0 }, timeouts: 0 },
     hype: 30, hypeSum: 0, sus: 0, money: 0, bribes: [], offerIdx: 0, offer: null,
     bubbles: [], ref: { x: 0.5, y: 0.6 }, ended: false
@@ -81,13 +81,22 @@ const API = {
   },
   say(p, text) { if (p) this.bubbles.push({ p, text, life: 2.6 }); },
   // ---- 판정 결과 처리 (incidents.js에서 사용) ----
+  // 득점 연출: 환호 소리, 3D 화면의 득점 자막·폭죽·카메라 흔들림 (view3d.js가 g.cele를 읽는다)
+  celebrate(team, level, text) {
+    // 방금 더 큰 득점 연출(홈런 등)이 시작됐으면 덮어쓰지 않는다
+    if (this.cele && this.cele.level > level && (this.clock || 0) - this.cele.t0 < 0.5) return;
+    this.cele = { team, level, text, t0: this.clock || 0 };
+    if (!this.demo) SFX.roar(level);
+  },
   goal(team, n, msg) {
+    this.celebrate(team, this.sport.id === 'soccer' ? 3 : n >= 3 ? 2 : 1, this.sport.id === 'soccer' ? 'GOAL!!' : n >= 3 ? '3점슛!' : null);
     this.score[team] += n;
     this.feed(`${this.teamName(team)} ${msg || '득점!'}  (+${n})`, 'goal');
     this.addHype(this.sport.id === 'soccer' ? 22 : 6);
     this.kickoff(this.opp(team));
   },
   point(team, msg) {
+    this.celebrate(team, 1, null);
     this.score[team] += 1;
     this.feed(`${this.teamName(team)} 득점 — ${msg}`, 'goal');
     this.addHype(5);
@@ -120,6 +129,11 @@ const API = {
 
 // ---------------- 시뮬레이션 ----------------
 function fly(g, x1, y1, dur, arc, then) {
+  if (!g.demo) {
+    const s = g.sport.id;
+    if (s !== 'baseball') SFX.hit(s, 0.35 / Math.max(0.25, dur));
+    else if (g.bb && g.bb.phase === 'play') SFX.hit(s, 1); // 방망이에 맞은 공
+  }
   g.holder = null;
   g.ball.fly = { x0: g.ball.x, y0: g.ball.y, x1, y1, t: 0, dur, arc, then };
 }
@@ -218,7 +232,7 @@ function netHit(g, h, serve) {
     const mates = g.teamPlayers(team).filter(p => p !== h);
     const target = g.touches === 1 ? mates.find(p => p.i === 1) || mates[0] : pick(mates.filter(p => p.i < 3));
     fly(g, target.x, target.y, 0.55, 0.1, () => netHit(g, target, false));
-    g.ball.fly.receiver = target;
+    g.ball.fly.receiver = target; g.ball.fly.hitter = h;
     return;
   }
   const dur = serve ? n.fly[0] : n.fly[1], arc = serve ? n.arc[0] : n.arc[1];
@@ -262,7 +276,7 @@ function netHit(g, h, serve) {
     then = () => g.point(team, serve ? '서브 에이스!' : pick(n.winWords));
   }
   fly(g, tx, ty, dur, arc, then);
-  g.ball.fly.receiver = recv;
+  g.ball.fly.receiver = recv; g.ball.fly.hitter = h; // hitter: 3D 화면에서 라켓을 휘두르는 선수
   g.ball.fly.serve = serve;
   g.ball.fly.cross = true;
 }
@@ -270,7 +284,7 @@ function netHit(g, h, serve) {
 function moveAll(g, dt, speed, skip) {
   const asp = g.sport.aspect;
   for (const p of g.players) {
-    if (p === skip) continue;
+    if (p === skip || p.pin) continue;
     const dx = p.tx - p.x, dy = (p.ty - p.y) / asp;
     const d = Math.hypot(dx, dy);
     if (d < 0.002) continue;
@@ -304,8 +318,13 @@ const INCIDENT_FITS = {
   three: g => { const d = goalDist(g); return d > 0.17 && d < 0.33; },
   net: g => nearNet(g, 0.15),
   blockout: g => nearNet(g, 0.15),
-  overnet: g => nearNet(g, 0.12)
+  overnet: g => nearNet(g, 0.12),
+  // 야구: 투수가 공을 들고 다음 투구를 기다릴 때만 (그 투구부터 장면을 보여 준다)
+  strikezone: g => bbReady(g),
+  firstbase: g => bbReady(g),
+  fairfoul: g => bbReady(g)
 };
+const bbReady = g => g.bb.phase === 'wait' && g.bb.batter && !g.bb.batRunner && !g.bb.runT && g.bb.timer > 0.3;
 
 function incidentFits(g, id) {
   const serveOnly = (g.sport.serveIncidents || []).includes(id);
@@ -329,18 +348,19 @@ function tryIncident(g) {
   }
   if (!incidentFits(g, g.pendingInc)) return;
   const id = g.pendingInc; g.pendingInc = null;
-  openIncident(g, id);
+  startStage(g, id); // 경기 화면에서 그 장면을 먼저 보여 준 뒤 판정 창을 연다 (stage.js)
 }
 
-function openIncident(g, id) {
+function openIncident(g, id, pre) {
   g.lastInc = id;
-  const inc = INCIDENTS[id](g);
+  const inc = pre || INCIDENTS[id](g);
   inc.replayed = false;
-  inc.attP = g.nearest(inc.attack, inc.at[0], inc.at[1]);
-  inc.defP = g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
+  inc.attP = inc.attP || g.nearest(inc.attack, inc.at[0], inc.at[1]);
+  inc.defP = inc.defP || g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
   const chip = t => `<span class="chip ${t}">${g.teamName(t)}</span>`;
   $('dTeams').innerHTML = `${chip(inc.attack)}<em>공격</em><span class="vs">vs</span>${chip(g.opp(inc.attack))}<em>수비</em>`;
   g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME; g.clueT = 0;
+  SFX.whistle(false);
   $('dTitle').textContent = inc.title;
   $('dDesc').textContent = inc.desc;
   $('dReplay').classList.add('hidden');
@@ -354,9 +374,9 @@ function openIncident(g, id) {
   updateReplayBtn(g);
   $('decision').classList.remove('hidden');
   // 선수들이 항의
-  const p1 = g.nearest(inc.attack, inc.at[0], inc.at[1]);
+  const p1 = inc.attP;
   g.say(p1, pick(['심판! 파울이잖아요!', '봤죠? 봤죠?', '이건 반칙이에요!', '휘슬 불어요!']));
-  const p2 = g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
+  const p2 = inc.defP;
   g.say(p2, pick(['깨끗했어요!', '아무것도 아니에요', '연기하는 거예요!', '공만 쳤어요']));
 }
 
@@ -429,6 +449,7 @@ function decide(key, timedOut) {
   } else if (near) {
     g.feed('해설: 판정은 맞는데 카드 판단이 아쉽네요.', '');
   } else {
+    SFX.boo();
     g.feed('해설: 느린 화면으로 보니... 오심입니다!', 'bad');
     g.say(lp, pick(['말도 안 돼!!', '눈 감고 봐요?', '얼마 받았어요?!', '이건 조작이야!']));
     for (const p of g.teamPlayers(loser)) if (p !== lp && chance(0.3)) g.say(p, pick(['우우우!', '심판!!', '?!']));
@@ -437,6 +458,8 @@ function decide(key, timedOut) {
   $('decision').classList.add('hidden');
   g.inc = null; g.mode = 'play';
   g.nextInc = rnd(7, 12);
+  releaseStage(g);
+  SFX.whistle(false);
   opt.apply();
   if (g.sus >= 100) endGame(g, true);
 }
@@ -478,7 +501,8 @@ function answerOffer(yes) {
 function endGame(g, caught) {
   if (g.ended) return;
   g.ended = true; g.mode = 'end';
-  $('pauseBtn').classList.add('hidden');
+  SFX.whistle(true); setTimeout(() => SFX.whistle(true), 900); // 경기 종료 휘슬
+  $('pauseBtn').classList.add('hidden'); $('soundBtn').classList.add('hidden');
   $('decision').classList.add('hidden'); $('offer').classList.add('hidden');
   const winner = g.score.A === g.score.B ? null : (g.score.A > g.score.B ? 'A' : 'B');
   let bonus = 0;
@@ -520,9 +544,22 @@ function fieldRect() {
   return { x: (W - w) / 2, y: (H - h) / 2 - 10, w, h };
 }
 
+// 심판(나)은 공을 따라 움직인다. 네트 종목은 네트 옆 심판석, 야구는 포수 뒤.
+function refFollow(g) {
+  const s = g.sport;
+  g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
+  // 골라인·사이드라인 밖(골대 그물, 광고판, 농구대 받침)으로 나가지 않게 경기장 안에 둔다
+  g.ref.x = Math.max(0.04, Math.min(0.96, g.ref.x)); g.ref.y = Math.max(0.05, Math.min(0.93, g.ref.y));
+  if (s.kind === 'net') { g.ref.x = 0.5; g.ref.y = -0.1; }
+  if (s.kind === 'bat') { g.ref.x = 0.56; g.ref.y = 0.985; }
+}
+
 function draw(now) {
   const W = cv.width, H = cv.height, t = now / 1000;
   const g = G || DEMO;
+  if (g) refFollow(g);
+  if (V3.ok && !V3.lost) { V3.render(g, now); V3.overlay(ctx, g, W, H); return; }
+  if (V3.lost) ctx.clearRect(0, 0, W, H); // 3D가 잠깐 멈춘 동안에는 2D 화면으로 그린다
   const s = g ? g.sport : SPORTS[sportId];
   const r = fieldRect();
   const P = (x, y) => [r.x + x * r.w, r.y + y * r.h];
@@ -534,9 +571,6 @@ function draw(now) {
   const pr = Math.max(7, r.w * (s.playerScale || (s.id === 'soccer' ? 0.011 : 0.016)));
 
   // 심판(나)
-  g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
-  if (s.kind === 'net') { g.ref.x = 0.5; g.ref.y = -0.1; }
-  if (s.kind === 'bat') { g.ref.x = 0.56; g.ref.y = 0.985; }
   const rp = P(g.ref.x, g.ref.y);
   ctx.fillStyle = '#111'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(rp[0], rp[1], pr * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -617,7 +651,10 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000 || 0)); lastT = now;
   const g = G;
   if (g && !g.ended && !g.paused) {
-    if (g.mode === 'play') {
+    g.clock += dt;
+    if (g.mode === 'stage') stepStage(g, dt);
+    else if (g.mode === 'play') {
+      tickActs(g, dt);
       g.t += dt;
       g.hypeSum += g.hype * dt;
       // 후반으로 갈수록 관중이 조금 더 빨리 식는다 (초반 초당 0.25 → 막판 약 0.8)
@@ -633,7 +670,10 @@ function frame(now) {
       if (g.t >= s.duration || setOver || (s.done && s.done(g))) endGame(g, false);
     } else if (g.mode === 'decide') {
       g.decideT -= dt; g.clueT += dt;
-      g.inc.draw(cctx, clueCv.width, CLUE_H, g.clueT);
+      if (C3.ok && !C3.lost && g.inc.draw3d) {
+        cctx.clearRect(0, 0, clueCv.width, CLUE_H);
+        g.inc.draw3d(C3, cctx, clueCv.width, CLUE_H, g.clueT);
+      } else g.inc.draw(cctx, clueCv.width, CLUE_H, g.clueT);
       drawClueLegend(g);
       if (g.decideT <= 0) { g.stats.timeouts++; decide(g.inc.idle || g.inc.options[0].key, true); }
     }
@@ -641,6 +681,7 @@ function frame(now) {
     g.bubbles = g.bubbles.filter(b => b.life > 0);
   }
   if (!G) stepDemo(dt, now);
+  SFX.crowd(G ? G.hype : 0, !!(G && !G.ended && !G.paused));
   draw(now); hud();
   requestAnimationFrame(frame);
 }
@@ -649,7 +690,7 @@ function frame(now) {
 function stepDemo(dt, now) {
   if (!DEMO || DEMO.sport.id !== sportId || DEMO.over) DEMO = newGame(sportId, true);
   const g = DEMO, s = g.sport;
-  g.t += dt;
+  g.t += dt; g.clock += dt;
   g.hype = 50 + Math.sin(now / 2500) * 30;
   stepBall(g, dt);
   if (s.kind === 'net') simNet(g, dt); else if (s.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
@@ -660,6 +701,14 @@ function stepDemo(dt, now) {
 function resize() {
   const r = cv.getBoundingClientRect();
   cv.width = Math.round(r.width); cv.height = Math.round(r.height);
+  V3.resize(cv.width, cv.height);
+}
+
+function toggleCam() {
+  if (!V3.ok) return;
+  const m = V3.toggleMode();
+  $('camBtn').textContent = m === 'ref' ? '👁 심판 시점' : '📺 중계 시점';
+  $('camBtn').classList.toggle('ref', m === 'ref');
 }
 
 // ---------------- 메뉴 / 규칙 ----------------
@@ -687,7 +736,7 @@ function setPaused(on) {
 function toMenu() {
   setPaused(false); G = null;
   ['result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
-  $('pauseBtn').classList.add('hidden');
+  $('pauseBtn').classList.add('hidden'); $('camBtn').classList.add('hidden'); $('soundBtn').classList.add('hidden');
   $('feed').innerHTML = '';
   $('rules').classList.remove('collapsed');
   buildMenu(); $('menu').classList.remove('hidden');
@@ -724,6 +773,9 @@ function start() {
   showRules(sportId);
   ['menu', 'brief', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.remove('hidden');
+  if (V3.ok) $('camBtn').classList.remove('hidden');
+  $('soundBtn').classList.remove('hidden');
+  SFX.init(); setTimeout(() => SFX.whistle(true), 150); // 경기 시작 휘슬
   $('rules').classList.add('collapsed'); // 경기 중에는 접어서 경기장을 가리지 않게
   $('feed').innerHTML = '';
   G = newGame(sportId);
@@ -731,11 +783,15 @@ function start() {
 }
 
 $('startBtn').onclick = openBrief;
+function toggleSound() { const on = SFX.toggle(); $('soundBtn').textContent = on ? '🔊 소리' : '🔇 소리 끔'; $('soundBtn').classList.toggle('on', !on); }
+$('soundBtn').onclick = toggleSound;
+$('soundBtn').textContent = SFX.on ? '🔊 소리' : '🔇 소리 끔';
 $('bNext').onclick = briefNext;
 $('bPrev').onclick = () => { if (briefPage > 0) { briefPage--; renderBrief(); } };
 $('bSkip').onclick = start;
 $('againBtn').onclick = toMenu;
 $('pauseBtn').onclick = () => setPaused(!(G && G.paused));
+$('camBtn').onclick = toggleCam;
 $('resumeBtn').onclick = () => setPaused(false);
 $('restartBtn').onclick = start;
 $('quitBtn').onclick = toMenu;
@@ -751,6 +807,8 @@ addEventListener('keydown', e => {
     return;
   }
   if (!G) return;
+  if (e.key === 'v' || e.key === 'V') { toggleCam(); return; }
+  if (e.key === 'm' || e.key === 'M') { toggleSound(); return; }
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { setPaused(!G.paused); return; }
   if (G.paused) return;
   if (G.mode === 'decide') {
@@ -760,5 +818,7 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('resize', resize);
+V3.init();
+C3.init(); document.body.classList.toggle('c3', C3.ok);
 resize(); buildMenu(); showRules(sportId);
 requestAnimationFrame(frame);

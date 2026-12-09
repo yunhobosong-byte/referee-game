@@ -135,6 +135,7 @@ function bbScore(g, runner) {
   g.score[g.poss]++;
   runner.tx = BB.home[0]; runner.ty = BB.home[1]; runner.leaveT = 1.2;
   g.addHype(10);
+  g.celebrate(g.poss, 2, '득점!');
   g.feed(`${g.teamName(g.poss)} 득점!`, 'goal');
 }
 
@@ -160,6 +161,7 @@ function bbAdvance(g, n, force) {
 
 function bbCallPitch(g, kind) {
   const b = g.bb;
+  if (!g.demo) SFX.mitt(); // 포수 미트에 꽂히는 소리
   if (kind === 'ball') {
     b.balls++;
     if (b.balls >= 4) { g.feed(`볼넷! ${g.teamName(g.poss)} 출루`); bbAdvance(g, 1, true); return; }
@@ -174,12 +176,18 @@ function bbFoul(g) {
   const b = g.bb;
   if (b.strikes < 2) b.strikes++;
   g.feed('파울');
+  const p = b.batter;
+  if (p && b.batRunner === p) { // 1루로 뛰던 타자는 타석으로 돌아온다
+    p.x = p.hx = BB.home[0] - 0.035; p.y = p.hy = BB.home[1];
+  }
+  b.runT = 0; b.batRunner = null;
   bbWait(g);
 }
 
 const HIT_NAME = { 1: '안타', 2: '2루타', 3: '3루타', 4: '홈런!!' };
 function bbHit(g, n) {
   g.addHype(n === 4 ? 25 : 4 + n * 3);
+  if (n === 4) g.celebrate(g.poss, 3, '홈런!!');
   g.feed(`${g.teamName(g.poss)} ${HIT_NAME[n]}`, n === 4 ? 'goal' : '');
   bbAdvance(g, n);
 }
@@ -324,6 +332,7 @@ INCIDENTS.strikezone = function (g) {
       { key: 'ball', label: '볼', favors: att, apply: () => bbCallPitch(g, 'ball') }
     ],
     replay: truth === 'strike' ? '판독: 공 가장자리가 존 끝을 스쳤다. 스트라이크.' : '판독: 공이 존에서 완전히 벗어났다. 볼.',
+    draw3d(K, ctx, w, h, t) { SC3.strikezone(K, ctx, t, { att, def, off, side, frame }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#3a2a1c');
       const p = phase(t, 2.4);
@@ -367,6 +376,7 @@ INCIDENTS.firstbase = function (g) {
       { key: 'out', label: '아웃', favors: def, apply: () => bbOut(g, '1루 아웃') }
     ],
     replay: truth === 'out' ? '판독: 공이 글러브에 들어간 뒤에 발이 베이스를 밟았다. 아웃.' : '판독: 발이 베이스를 먼저 밟았다. 세이프.',
+    draw3d(K, ctx, w, h, t) { SC3.firstbase(K, ctx, t, { att, def, diff, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#b9824f');
       const P = 3.0, p = phase(t, P);
@@ -403,6 +413,7 @@ INCIDENTS.fairfoul = function (g) {
       { key: 'foul', label: '파울', favors: def, apply: () => bbFoul(g) }
     ],
     replay: truth === 'fair' ? '판독: 공 자국이 파울 라인을 물었다. 페어.' : '판독: 라인 바깥에 떨어졌다. 파울.',
+    draw3d(K, ctx, w, h, t) { SC3.fairfoul(K, ctx, t, { off, obs }); },
     draw(ctx, w, h, t) {
       ctx.fillStyle = '#2f7d32'; ctx.fillRect(0, 0, 150, h);
       ctx.fillStyle = '#245e27'; ctx.fillRect(160, 0, w - 160, h);

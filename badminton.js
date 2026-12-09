@@ -99,6 +99,7 @@ INCIDENTS.shuttleline = function (g) {
       { key: 'out', label: '아웃 — 수비 득점', favors: def, apply: () => g.point(def, '스매시 아웃') }
     ],
     replay: truth === 'in' ? '판독: 코르크가 라인 바깥쪽 가장자리를 물었다. 인.' : '판독: 코르크와 라인 사이에 틈이 있다. 아웃.',
+    draw3d(K, ctx, w, h, t) { SC3.shuttleline(K, ctx, t, { off, obs }); },
     draw(ctx, w, h, t) {
       ctx.fillStyle = '#2e8b57'; ctx.fillRect(0, 0, 150, h);
       ctx.fillStyle = '#1f4f7a'; ctx.fillRect(158, 0, w - 158, h);
@@ -131,6 +132,7 @@ INCIDENTS.servefault = function (g) {
       { key: 'fault', label: '서비스 폴트 — 상대 득점', favors: def, apply: () => g.point(def, '서비스 폴트') }
     ],
     replay: truth === 'fault' ? '판독: 셔틀콕을 친 지점이 1.15m 선보다 높았다. 폴트.' : '판독: 1.15m 선 아래에서 쳤다. 정상 서브.',
+    draw3d(K, ctx, w, h, t) { SC3.servefault(K, ctx, t, { att, def, diff, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#1f3d2c');
       ctx.fillStyle = '#2e8b57'; ctx.fillRect(0, 150, w, 20);
@@ -170,6 +172,7 @@ INCIDENTS.overnet = function (g) {
       { key: 'over', label: '오버 더 네트 — 상대 득점', favors: def, apply: () => g.point(def, '오버 더 네트 반칙') }
     ],
     replay: truth === 'over' ? '판독: 셔틀콕이 아직 넘어오기 전에 상대 쪽에서 쳤다. 오버 더 네트.' : '판독: 내 코트 쪽에서 쳤고 라켓만 따라 넘어갔다. 정상.',
+    draw3d(K, ctx, w, h, t) { SC3.overnet(K, ctx, t, { att, def, d, obs }); },
     draw(ctx, w, h, t) {
       bg(ctx, w, h, '#1f3d2c');
       ctx.fillStyle = '#2e8b57'; ctx.fillRect(0, 150, w, 20);

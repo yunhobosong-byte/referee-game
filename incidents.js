@@ -72,6 +72,7 @@ const INCIDENTS = {
       ],
       near: { foul: 'yellow', yellow: 'foul' },
       replay: { clean: '판독: 수비수 발이 공에 먼저 닿았다. 정상 태클.', foul: '판독: 공보다 공격수 발목을 먼저 찼다. 파울.', yellow: '판독: 발바닥을 들고 무릎 높이로 들어갔다. 경고감 파울.' }[truth],
+      draw3d(K, ctx, w, h, t) { SC3.tackle(K, ctx, t, { att, def, truth, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#2a7230');
         const p = phase(t, 2.6), c = clamp01(p / 0.5);
@@ -119,6 +120,7 @@ const INCIDENTS = {
         { key: 'offside', label: '오프사이드 — 골 취소', favors: def, apply: () => g.turnover(def, '오프사이드, 골 취소') }
       ],
       replay: truth === 'offside' ? '판독: 공격수 어깨가 수비수보다 앞서 있었다. 오프사이드.' : '판독: 공격수가 수비수와 같거나 뒤에 있었다. 골 인정.',
+      draw3d(K, ctx, w, h, t) { SC3.offside(K, ctx, t, { att, def, gap, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#2a7230');
         const dir = 1; // 확대 화면은 항상 오른쪽이 상대 골문
@@ -156,6 +158,7 @@ const INCIDENTS = {
         { key: 'none', label: '정상 진행', favors: def, apply: () => g.turnover(def) }
       ],
       replay: truth === 'hand' ? '판독: 팔을 어깨 높이로 벌려 공을 막았다. 핸드볼.' : '판독: 팔은 몸에 붙어 있었고 공은 어깨에 맞았다. 정상.',
+      draw3d(K, ctx, w, h, t) { SC3.handball(K, ctx, t, { att, def, truth, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#2a7230');
         const p = phase(t, 2.2);
@@ -189,6 +192,7 @@ const INCIDENTS = {
         { key: 'nocall', label: '노콜 — 그대로 진행', favors: def, apply: () => g.turnover(def, '노콜, 루즈볼') }
       ],
       replay: { charge: '판독: 수비수가 충돌 전에 두 발을 멈추고 자리를 잡았다. 차징.', block: '판독: 수비수가 부딪치는 순간에도 옆으로 움직이고 있었다. 블로킹.', nocall: '판독: 가벼운 스침뿐, 둘 다 넘어지는 척했다. 노콜.' }[truth],
+      draw3d(K, ctx, w, h, t) { SC3.charge(K, ctx, t, { att, def, truth, shooting, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#c8894f');
         const p = phase(t, 2.6), c = clamp01(p / 0.55);
@@ -228,6 +232,7 @@ const INCIDENTS = {
         { key: 'legal', label: `정상 — 슛 진행 (${pts}점 시도)`, favors: att, apply: () => g.shotNow(att, 0.55, pts) }
       ],
       replay: truth === 'travel' ? '판독: 공을 잡은 뒤 세 걸음을 걸었다. 트래블링.' : '판독: 공을 잡은 뒤 두 걸음. 정상 스텝.',
+      draw3d(K, ctx, w, h, t) { SC3.travel(K, ctx, t, { att, steps, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#c8894f');
         const p = phase(t, 3.2);
@@ -262,6 +267,7 @@ const INCIDENTS = {
         { key: 'two', label: '2점 — 라인을 밟음', favors: def, apply: () => g.goal(att, 2, '라인을 밟아 2점') }
       ],
       replay: truth === 'three' ? '판독: 발끝과 라인 사이에 틈이 있다. 3점.' : '판독: 발끝이 라인에 걸쳐 있다. 2점.',
+      draw3d(K, ctx, w, h, t) { SC3.three(K, ctx, t, { att, gap, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#c8894f');
         label(ctx, '발 확대 화면 · 오른쪽이 골대 방향', 8, 16);
@@ -295,6 +301,7 @@ const INCIDENTS = {
         { key: 'out', label: '아웃 — 수비 팀 득점', favors: def, apply: () => g.point(def, '아웃! 수비 팀 득점') }
       ],
       replay: truth === 'in' ? '판독: 공 자국이 라인에 살짝 걸쳤다. 인.' : '판독: 공 자국과 라인 사이에 틈이 있다. 아웃.',
+      draw3d(K, ctx, w, h, t) { SC3.inout(K, ctx, t, { off, obs }); },
       draw(ctx, w, h, t) {
         ctx.fillStyle = '#e8833a'; ctx.fillRect(0, 0, 150, h);
         ctx.fillStyle = '#2b6cb0'; ctx.fillRect(162, 0, w - 162, h);
@@ -326,6 +333,7 @@ const INCIDENTS = {
         { key: 'clean', label: '정상 — 블로킹 득점 인정', favors: def, apply: () => g.point(def, '블로킹 득점!') }
       ],
       replay: truth === 'touch' ? '판독: 블로커 왼손이 네트 위 띠를 쳤다. 네트 터치.' : (decoy ? '판독: 네트가 흔들린 건 공이 맞아서다. 선수 손은 닿지 않았다. 정상.' : '판독: 블로커 손과 네트 사이에 틈이 있다. 정상.'),
+      draw3d(K, ctx, w, h, t) { SC3.net(K, ctx, t, { att, def, truth, decoy, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#1e3a5f');
         const p = phase(t, 2.4);
@@ -370,6 +378,7 @@ const INCIDENTS = {
         { key: 'clean', label: '아웃 — 수비 팀 득점', favors: def, apply: () => g.point(def, '스파이크 아웃') }
       ],
       replay: truth === 'touch' ? '판독: 손끝이 공에 스치며 공의 방향이 살짝 바뀌었다. 터치 아웃.' : '판독: 공은 손가락 위를 그대로 지나갔다. 아웃.',
+      draw3d(K, ctx, w, h, t) { SC3.blockout(K, ctx, t, { truth, defl, obs }); },
       draw(ctx, w, h, t) {
         bg(ctx, w, h, '#1e3a5f');
         const p = phase(t, 2.4);
