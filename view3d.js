@@ -50,6 +50,7 @@ const V3 = (() => {
     cam.aspect = W / H; cam.updateProjectionMatrix();
   };
 
+  api.gl = () => renderer;
   api.toggleMode = function () { api.mode = api.mode === 'tv' ? 'ref' : 'tv'; return api.mode; };
 
   // ---------------- 도구 ----------------
@@ -115,7 +116,7 @@ const V3 = (() => {
   }
 
   // 경기장 바닥 그림: 2D에서 쓰던 종목별 drawField를 그대로 큰 캔버스에 그려 텍스처로 쓴다
-  function fieldTexture(s, ex, ey, plain) {
+  function fieldTexture(s, ex, ey, plain, surround) {
     const base = 900;
     const rw = base, rh = base / s.aspect;
     const wN = 1 + 2 * ex, hN = 1 + 2 * ey;
@@ -123,7 +124,7 @@ const V3 = (() => {
     const k = Math.min(2.4, maxPx / (rw * wN), maxPx / (rh * hN));
     return canvasTex(Math.round(rw * wN * k), Math.round(rh * hN * k), (x) => {
       x.scale(k, k);
-      x.fillStyle = s.surround || (INDOOR[s.id] ? '#3a2e28' : '#1f5a24');
+      x.fillStyle = surround || s.surround || (INDOOR[s.id] ? '#3a2e28' : '#1f5a24');
       x.fillRect(0, 0, rw * wN, rh * hN);
       if (plain) return;
       const r = { x: ex * rw, y: ey * rh, w: rw, h: rh };
@@ -159,7 +160,8 @@ const V3 = (() => {
     const st = { s, L, D, fs, indoor, big, scene, root, figs: [], t: 0 };
 
     // 조명
-    scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4a40, indoor ? 0.8 : 0.72));
+    const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x4a4a40, indoor ? 0.8 : 0.72);
+    scene.add(hemi); st.hemi = hemi;
     const key = new THREE.DirectionalLight(0xfff1d6, indoor ? 0.75 : 0.95);
     key.position.set(-big * 0.35, big * 0.9 + 8, big * 0.45 + 4);
     key.castShadow = true;
@@ -167,7 +169,7 @@ const V3 = (() => {
     const sc = key.shadow.camera, ext = Math.max(L, D) * 0.62 + (s.id === 'tabletennis' ? 4 : 3);
     sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 0.5; sc.far = big * 3 + 40;
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.04;
-    scene.add(key); scene.add(key.target);
+    scene.add(key); scene.add(key.target); st.key = key;
     const fill = new THREE.DirectionalLight(0x9fb7ff, 0.45); // 심판 시점에서 조명 반대쪽을 볼 때도 어둡지 않게
     fill.position.set(big * 0.4, big * 0.5, -big * 0.6); scene.add(fill);
 
@@ -178,16 +180,18 @@ const V3 = (() => {
     let hx = L * (0.5 + ex), hz = D * (0.5 + ey);
     if (s.id === 'tabletennis') { hx = 7; hz = 4.6; }
     const tt = s.id === 'tabletennis';
-    const ftex = fieldTexture(s, ex, ey, tt);
+    const VC = (typeof VENUE !== 'undefined') ? VENUE.cfg(s.id) : {};
+    const ftex = fieldTexture(s, ex, ey, tt, VC.surround);
     const floorMat = M(0xffffff, indoor ? 0.55 : 0.92, { map: ftex });
     const floor = mesh(new THREE.PlaneGeometry(tt ? hx * 2 : L * (1 + 2 * ex), tt ? hz * 2 : D * (1 + 2 * ey)), floorMat, root, 0, 0, 0);
     floor.rotation.x = -Math.PI / 2; floor.castShadow = false;
-    const outer = mesh(new THREE.PlaneGeometry(big * 8 + 300, big * 8 + 300), M(indoor ? 0x15161b : 0x0f2a12, 1), root, 0, -0.02, 0);
+    const outer = mesh(new THREE.PlaneGeometry(big * 8 + 300, big * 8 + 300), M(VC.floor || (indoor ? 0x15161b : 0x0f2a12), 1), root, 0, -0.02, 0);
     outer.rotation.x = -Math.PI / 2; outer.castShadow = false;
 
     const before = new Set(root.children);
-    buildStands(st, hx, hz);
-    buildLights(st, hx, hz);
+    st.lim = [hx - 0.3, hz - 0.3];
+    if (VC.tiers) VENUE.build(st, hx, hz, { M, box, cyl, mesh, glow, canvasTex, netMat, U, Strip: VENUE.Strip });
+    else { buildStands(st, hx, hz); buildLights(st, hx, hz); }
     // 관중석·조명탑은 그림자를 만들지 않는다: 거대한 그림자가 경기장을 넓게 덮어
     // 그래픽 카드에 따라 경기장이 얼룩덜룩 검게 보였다. 선수·공·골대 그림자만 남긴다.
     root.children.forEach(c => { if (!before.has(c)) c.traverse(o => { o.castShadow = false; }); });
@@ -486,7 +490,7 @@ const V3 = (() => {
       box(root, 0.012, 0.015, nw, white, 0, topY + 0.15, 0, false);
       for (const sz of [-1, 1]) box(root, 0.03, 0.17, 0.03, M(0x111111, 0.5), 0, topY + 0.085, sz * nw / 2);
       // 배리어(코트 칸막이)
-      const bar = M(0x7a1f35, 0.7);
+      const bar = M(0x6d28d9, 0.65, { emissive: 0x4c1d95, emissiveIntensity: 0.25 });
       for (const sz of [-1, 1]) box(root, 12, 0.75, 0.05, bar, 0, 0.375, sz * 4.4);
       for (const sx of [-1, 1]) box(root, 0.05, 0.75, 8.8, bar, sx * 6.5, 0.375, 0);
       // 심판석 (테이블 옆)
@@ -532,9 +536,69 @@ const V3 = (() => {
   // ---------------- 매 프레임 ----------------
   // 심판이 서는 곳(미터). 탁구는 테이블 옆 심판석.
   function refWorld(st, g) {
+    if (g.refManual) return [(g.ref.x - 0.5) * st.L, (g.ref.y - 0.5) * st.D];
     if (st.s.id === 'tabletennis') return [0, -(st.D / 2 + 1.6)];
     if (st.s.id === 'baseball') return [(BB.home[0] - 0.5) * st.L + 0.45 * st.fs, (BB.home[1] - 0.5) * st.D + 2.7 * st.fs];
     return [(g.ref.x - 0.5) * st.L, (g.ref.y - 0.5) * st.D];
+  }
+  // 심판석(배구·배드민턴)에서 내려와 걸어 다니면 바닥 높이로
+  function refLiftNow(st, g) {
+    if (!st.refLift || !g || !g.refManual || !st.chair) return st.refLift;
+    const [rx, rz] = refWorld(st, g);
+    return Math.hypot(rx - st.chair.x, rz - st.chair.z) < 0.8 ? st.refLift : 0;
+  }
+  // ---------- 심판 시점 직접 조작: WASD/방향키로 걷고, 마우스로 둘러본다 ----------
+  api.ctl = { keys: {}, run: false, manualLook: false, yaw: 0, pitch: 0 };
+  api.lookDrag = function (dx, dy) {
+    const c = api.ctl;
+    if (!c.manualLook) {
+      const d = S && S.refDir;
+      c.yaw = d ? Math.atan2(d.x, d.z) : 0; c.pitch = d ? Math.asin(clamp(d.y, -1, 1)) : 0;
+      c.manualLook = true;
+    }
+    c.yaw -= dx * 0.0045; c.pitch = clamp(c.pitch - dy * 0.0045, -1.25, 1.25);
+  };
+  api.resetRef = function (g) { api.ctl.manualLook = false; if (g) g.refManual = g.refMoved = false; };
+  // 경기 전 심판이 설 자리 (월드 좌표)
+  function refSpot(st) {
+    const s = st.s;
+    if (s.id === 'tabletennis') return [0, -(st.D / 2 + 1.6)];
+    if (s.id === 'baseball') return [(BB.home[0] - 0.5) * st.L + 0.45 * st.fs, (BB.home[1] - 0.5) * st.D + 2.7 * st.fs];
+    if (s.kind === 'net') return [0, (-0.1 - 0.5) * st.D];
+    return [0, 0.06 * st.D];
+  }
+  // 경기 전: 사이드라인 끝에서 시작해 심판 자리까지 걸어간다
+  function prematch(st, g) {
+    const [tx, tz] = refSpot(st);
+    if (!g.preInit) {
+      g.preInit = true;
+      const [lx, lz] = st.lim || [st.L / 2, st.D / 2];
+      const sx = lx * 0.6, sz = lz - 0.4;
+      g.ref.x = sx / st.L + 0.5; g.ref.y = sz / st.D + 0.5; g.refManual = true; g.refMoved = true;
+      api.ctl.manualLook = true; api.ctl.yaw = Math.atan2(tx - sx, tz - sz); api.ctl.pitch = -0.08;
+    }
+    const [rx, rz] = refWorld(st, g);
+    api.preDist = Math.hypot(tx - rx, tz - rz);
+    if (api.preDist < 1.4 * st.fs) {
+      // 자리에 도착: 자동 위치(공 따라가기·심판석)로 넘겨준다
+      g.refManual = false; g.refMoved = false; api.ctl.manualLook = false;
+      api.preReady = true;
+    }
+  }
+  function stepRef(st, g, dt) {
+    if (api.mode !== 'ref' || !G || g.demo) return;
+    const k = api.ctl.keys;
+    const f = (k.f ? 1 : 0) - (k.b ? 1 : 0), r = (k.r ? 1 : 0) - (k.l ? 1 : 0);
+    if (!f && !r) return;
+    let [rx, rz] = refWorld(st, g);
+    g.refMoved = true;
+    const yaw = api.ctl.manualLook ? api.ctl.yaw : (st.refDir ? Math.atan2(st.refDir.x, st.refDir.z) : 0);
+    const n = Math.hypot(f, r), sp = (api.ctl.run ? 13 : 7) * st.fs * STORY.speedMul() * dt / n;
+    rx += (f * Math.sin(yaw) - r * Math.cos(yaw)) * sp;
+    rz += (f * Math.cos(yaw) + r * Math.sin(yaw)) * sp;
+    const [lx, lz] = st.lim || [st.L / 2, st.D / 2];
+    rx = clamp(rx, -lx, lx); rz = clamp(rz, -lz, lz);
+    g.ref.x = rx / st.L + 0.5; g.ref.y = rz / st.D + 0.5;
   }
   // 야구: 2D 그림의 타자·포수 자리는 홈플레이트에서 몇 미터씩 떨어져 있어, 3D에서는 실제 자리로 옮긴다
   function bbSpot(st, g, p, x, z) {
@@ -752,18 +816,32 @@ const V3 = (() => {
     ballLook.lerp(b, camReady ? 1 - Math.exp(-dt * 4) : 1);
     if (!G) {
       // 메뉴: 천천히 도는 공중 카메라
-      const R = st.big * 0.78 + (s.id === 'tabletennis' ? 5 : 8), a = t * 0.06;
-      pos = tv.set(Math.sin(a) * R, R * 0.42 + 2, Math.cos(a) * R).clone();
+      const R = st.big * 0.78 + (s.id === 'tabletennis' ? 5 : 8), a = t * 0.06, o = st.orbit;
+      pos = o ? tv.set(Math.sin(a) * o.a, o.h, Math.cos(a) * o.b).clone() : tv.set(Math.sin(a) * R, R * 0.42 + 2, Math.cos(a) * R).clone();
       look = new THREE.Vector3(0, s.id === 'tabletennis' ? 0.7 : 0, 0);
       fov = 42;
     } else if (api.mode === 'ref') {
       const [rx, rz] = refWorld(st, g);
-      const eye = (s.id === 'baseball' ? 1.35 : s.id === 'tabletennis' ? 1.2 : 1.68) * fs + st.refLift;
+      const crouch = s.id === 'baseball' && !g.refMoved;
+      const eye = (crouch ? 1.35 : s.id === 'tabletennis' && !g.refMoved ? 1.2 : 1.68) * fs + refLiftNow(st, g);
       pos = new THREE.Vector3(rx, eye, rz);
-      look = inc ? new THREE.Vector3((inc.at[0] - 0.5) * L, st.tableY || 0.5, (inc.at[1] - 0.5) * D) : ballLook.clone();
-      // 공이 높이 떠도 하늘(검은 배경)만 보지 않도록 고개를 너무 들지 않는다
-      const dist = Math.hypot(look.x - pos.x, look.z - pos.z);
-      look.y = Math.min(look.y, eye + Math.max(0.6, dist * 0.35));
+      // 심판 시점은 혼자 움직이지 않는다: 들어올 때(또는 F) 한 번 공 쪽을 바라보고, 그 뒤로는 내가 움직일 때만 바뀐다
+      if (!api.ctl.manualLook) {
+        const tgt = ballLook, dx = tgt.x - rx, dz = tgt.z - rz, d = Math.hypot(dx, dz) || 1;
+        api.ctl.yaw = Math.atan2(dx, dz);
+        api.ctl.pitch = clamp(Math.atan2(Math.min(tgt.y, eye + d * 0.35) - eye, d), -1.25, 1.25);
+        api.ctl.manualLook = true;
+      }
+      if (!g.refManual) { g.ref.x = rx / L + 0.5; g.ref.y = rz / D + 0.5; g.refManual = true; }
+      if (api.ctl.manualLook) {
+        const c = api.ctl, cp = Math.cos(c.pitch);
+        look = pos.clone().add(new THREE.Vector3(Math.sin(c.yaw) * cp, Math.sin(c.pitch), Math.cos(c.yaw) * cp));
+      } else {
+        look = inc ? new THREE.Vector3((inc.at[0] - 0.5) * L, st.tableY || 0.5, (inc.at[1] - 0.5) * D) : ballLook.clone();
+        // 공이 높이 떠도 하늘(검은 배경)만 보지 않도록 고개를 너무 들지 않는다
+        const dist = Math.hypot(look.x - pos.x, look.z - pos.z);
+        look.y = Math.min(look.y, eye + Math.max(0.6, dist * 0.35));
+      }
       fov = s.id === 'tabletennis' ? 55 : 62;
     } else {
       let fx = b.x, fz = b.z;
@@ -806,12 +884,18 @@ const V3 = (() => {
     if (bad(pos) || bad(look)) return;
     if (bad(camPos) || bad(camLook) || bad(ballLook)) { camReady = false; ballLook.copy(look); }
     if (!camReady) { camPos.copy(pos); camLook.copy(look); cam.fov = fov; camReady = true; }
-    camPos.lerp(pos, 1 - Math.exp(-dt * 2.6));
-    camLook.lerp(look, 1 - Math.exp(-dt * 3.5));
-    cam.fov = lerp(cam.fov, fov, 1 - Math.exp(-dt * 3));
+    if (G && api.mode === 'ref' && (api.ctl.manualLook || (g && g.refManual))) {
+      // 직접 조작할 때는 늦게 따라오지 않고 바로 움직인다
+      camPos.copy(pos); camLook.copy(look); cam.fov = fov;
+    } else {
+      camPos.lerp(pos, 1 - Math.exp(-dt * 2.6));
+      camLook.lerp(look, 1 - Math.exp(-dt * 3.5));
+    }
+    if (cam.fov !== fov) cam.fov = lerp(cam.fov, fov, 1 - Math.exp(-dt * 3));
     cam.position.copy(camPos);
     cam.lookAt(camLook);
     cam.updateProjectionMatrix();
+    st.refDir = (st.refDir || new THREE.Vector3()).subVectors(camLook, camPos).normalize();
   }
 
   api.render = function (g, now) {
@@ -824,6 +908,7 @@ const V3 = (() => {
     st.t = t;
     // 관중 들썩임
     const hype = g ? g.hype : 40;
+    if (st.screens) VENUE.update(st, g, dt, TEAM);
     U.uTime.value = t; U.uAmp.value = 0.04 + hype / 100 * 0.34; U.uSpeed.value = 3 + hype / 100 * 6;
     for (const f of st.flashes) f.material.opacity = Math.max(0, f.material.opacity - dt * 6);
     if (Math.random() < 0.25 + hype / 140) {
@@ -859,14 +944,14 @@ const V3 = (() => {
     const [rx, rz] = refWorld(st, g);
     const rg = st.ref.group;
     rg.visible = api.mode !== 'ref' || !G;
-    const lift = st.refLift;
+    const lift = refLiftNow(st, g);
     rg.position.set(rx, lift, rz);
     st.refPrev = st.refPrev || [rx, rz];
     const rsp = Math.hypot(rx - st.refPrev[0], rz - st.refPrev[1]) / Math.max(dt, 1e-3);
     st.refPrev = [rx, rz];
     st.refPhase = (st.refPhase || 0) + dt * 7 * Math.min(1, rsp / 2);
     rg.rotation.y = Math.atan2(bx - rx, bz - rz);
-    st.ref.pose(FIG.rig(s.id === 'baseball' ? { crouch: 0.55, lean: 0.2 } : { phase: st.refPhase, k: Math.min(0.6, rsp / (6 * st.fs)) }), 0);
+    st.ref.pose(FIG.rig(s.id === 'baseball' && !g.refManual ? { crouch: 0.55, lean: 0.2 } : { phase: st.refPhase, k: Math.min(0.6, rsp / (6 * st.fs)) }), 0);
     // 공 가진 선수 고리
     const h = g.holder;
     st.ring.visible = !!(h && !h.hidden);
@@ -879,6 +964,8 @@ const V3 = (() => {
       st.incRing.scale.setScalar(pr);
     }
     updateEffects(st, g, dt);
+    if (G && g.mode === 'prematch') prematch(st, g);
+    stepRef(st, g, dt);
     updateCamera(st, g, dt, t);
     // 득점 순간 카메라가 흔들린다
     const ce = g.cele, cAge = ce ? (g.clock || 0) - ce.t0 : 99;
@@ -970,9 +1057,30 @@ const V3 = (() => {
       ctx.textBaseline = 'alphabetic';
       if (api.mode === 'tv' && !g.demo) {
         const [rx, rz] = refWorld(st, g);
-        const q = proj(rx, 2.15 * st.fs + st.refLift, rz);
+        const q = proj(rx, 2.15 * st.fs + refLiftNow(st, g), rz);
         if (q) tag(ctx, q[0], q[1] - 8, '나 (심판)', '#facc15', '#111');
       }
+    }
+    if (G && g.mode === 'prematch') {
+      const [tx, tz] = refSpot(st), q = proj(tx, 1.2 * st.fs, tz);
+      ctx.save();
+      if (q) {
+        ctx.translate(q[0], q[1]); ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(10, 0); ctx.lineTo(0, 12); ctx.lineTo(-10, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+      const msg = `🚶 노란 표시(심판 자리)까지 걸어가면 휘슬과 함께 경기 시작 · ${Math.round(api.preDist || 0)}m`;
+      ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(msg).width + 30;
+      ctx.fillStyle = 'rgba(13,17,23,.8)'; ctx.fillRect(w / 2 - tw / 2, 14, tw, 34);
+      ctx.fillStyle = '#facc15'; ctx.fillText(msg, w / 2, 31); ctx.restore();
+    }
+    if (G && !g.demo && api.mode === 'ref') {
+      ctx.save(); ctx.font = '12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      const msg = 'WASD·방향키 이동 (Shift 달리기) · 마우스 드래그 둘러보기 · F 공 쪽 보기';
+      const tw = ctx.measureText(msg).width;
+      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(8, h - 28, tw + 16, 20);
+      ctx.fillStyle = '#e6edf3'; ctx.fillText(msg, 16, h - 12); ctx.restore();
     }
     if (g.inc) {
       ctx.fillStyle = 'rgba(13,17,23,.28)'; ctx.fillRect(0, 0, w, h);

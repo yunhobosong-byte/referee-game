@@ -106,5 +106,32 @@ const SFX = (() => {
     const f = noise(1.6, 'bandpass', 320, 2.5, 0.3, 0.25);
     f.frequency.setValueAtTime(380, ac.currentTime); f.frequency.linearRampToValueAtTime(240, ac.currentTime + 1.6);
   };
+  // 알람 시계: 삐삐삐 세 번씩
+  K.alarm = function () {
+    if (!K.ready) return;
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 3; i++) {
+      const t0 = ac.currentTime + r * 0.9 + i * 0.16;
+      const o = ac.createOscillator(), gn = ac.createGain();
+      o.type = 'square'; o.frequency.value = 1760;
+      gn.gain.setValueAtTime(0.0001, t0); gn.gain.exponentialRampToValueAtTime(0.06, t0 + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+      o.connect(gn); gn.connect(master); o.start(t0); o.stop(t0 + 0.12);
+    }
+  };
+  // 문 닫는 소리 (차 문, 현관문)
+  K.door = function () { if (!K.ready) return; tone('sine', 140, 60, 0.18, 0.25); };
+  // 엔진 소리: 운전 중 매 프레임 부른다. v는 0~1 (속도), on이 false면 조용히
+  let eng = null;
+  K.engine = function (v, on) {
+    if (!K.ready) return;
+    if (!eng) {
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), gn = ac.createGain();
+      o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 420; gn.gain.value = 0;
+      o.connect(f); o2.connect(f); f.connect(gn); gn.connect(master); o.start(); o2.start();
+      eng = { o, o2, gn };
+    }
+    const t = ac.currentTime;
+    eng.o.frequency.setTargetAtTime(38 + v * 95, t, 0.08); eng.o2.frequency.setTargetAtTime(19 + v * 47, t, 0.08);
+    eng.gn.gain.setTargetAtTime(on ? 0.035 + v * 0.03 : 0, t, 0.15);
+  };
   return K;
 })();

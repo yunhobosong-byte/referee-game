@@ -52,6 +52,7 @@ const API = {
   give(p) { this.holder = p; this.poss = p.team; this.ball.fly = null; this.ball.x = p.x; this.ball.y = p.y; this.actT = rnd(...this.sport.passTime); },
   kickoff(team) {
     if (!this.firstServer) this.firstServer = team; // 탁구처럼 서브를 번갈아 하는 종목용
+    this.lastKick = team;
     for (const p of this.players) { p.x = p.hx; p.y = p.hy; }
     this.touches = 0;
     if (this.sport.kind === 'net') {
@@ -90,14 +91,14 @@ const API = {
   },
   goal(team, n, msg) {
     this.celebrate(team, this.sport.id === 'soccer' ? 3 : n >= 3 ? 2 : 1, this.sport.id === 'soccer' ? 'GOAL!!' : n >= 3 ? '3점슛!' : null);
-    this.score[team] += n;
+    this.score[team] += n; noteRun(this, team);
     this.feed(`${this.teamName(team)} ${msg || '득점!'}  (+${n})`, 'goal');
     this.addHype(this.sport.id === 'soccer' ? 22 : 6);
     this.kickoff(this.opp(team));
   },
   point(team, msg) {
     this.celebrate(team, 1, null);
-    this.score[team] += 1;
+    this.score[team] += 1; noteRun(this, team);
     this.feed(`${this.teamName(team)} 득점 — ${msg}`, 'goal');
     this.addHype(5);
     const st = this.sport.net && this.sport.net.serveTeam;
@@ -128,12 +129,14 @@ const API = {
 };
 
 // ---------------- 시뮬레이션 ----------------
+const BALL_SLOW = 1.35;
 function fly(g, x1, y1, dur, arc, then) {
   if (!g.demo) {
     const s = g.sport.id;
     if (s !== 'baseball') SFX.hit(s, 0.35 / Math.max(0.25, dur));
     else if (g.bb && g.bb.phase === 'play') SFX.hit(s, 1); // 방망이에 맞은 공
   }
+  dur *= BALL_SLOW; // 공을 눈으로 따라가기 쉽게 조금 느리게
   g.holder = null;
   g.ball.fly = { x0: g.ball.x, y0: g.ball.y, x1, y1, t: 0, dur, arc, then };
 }
@@ -352,6 +355,7 @@ function tryIncident(g) {
 }
 
 function openIncident(g, id, pre) {
+  clearRefKeys();
   g.lastInc = id;
   const inc = pre || INCIDENTS[id](g);
   inc.replayed = false;
@@ -359,7 +363,7 @@ function openIncident(g, id, pre) {
   inc.defP = inc.defP || g.nearest(g.opp(inc.attack), inc.at[0], inc.at[1]);
   const chip = t => `<span class="chip ${t}">${g.teamName(t)}</span>`;
   $('dTeams').innerHTML = `${chip(inc.attack)}<em>공격</em><span class="vs">vs</span>${chip(g.opp(inc.attack))}<em>수비</em>`;
-  g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME; g.clueT = 0;
+  g.inc = inc; g.mode = 'decide'; g.decideT = DECIDE_TIME + STORY.decideBonus(); g.clueT = 0;
   SFX.whistle(false);
   $('dTitle').textContent = inc.title;
   $('dDesc').textContent = inc.desc;
@@ -412,6 +416,7 @@ function replay() {
 
 function decide(key, timedOut) {
   const g = G; if (!g || g.mode !== 'decide') return;
+  clearRefKeys(); // 판정 버튼을 누르는 동안 놓친 키 때문에 혼자 걸어가지 않게
   const inc = g.inc;
   const opt = inc.options.find(o => o.key === key);
   const correct = key === inc.truth;
@@ -464,6 +469,69 @@ function decide(key, timedOut) {
   if (g.sus >= 100) endGame(g, true);
 }
 
+// ---------------- 전반·후반, 쿼터, 작전타임 ----------------
+// 시간으로 끊는 종목: 진행도(0~1) 지점마다 쉬는 시간
+const PERIODS = {
+  soccer: [{ at: 0.5, label: '하프타임', sub: '전반 종료 — 후반전은 진영을 바꿔 시작합니다', t: 6, swap: true }],
+  basketball: [
+    { at: 0.25, label: '1쿼터 종료', sub: '2쿼터를 준비합니다', t: 3.5 },
+    { at: 0.5, label: '하프타임', sub: '전반 종료 — 후반 3쿼터를 준비합니다', t: 6, swap: true },
+    { at: 0.75, label: '3쿼터 종료', sub: '마지막 4쿼터!', t: 3.5 }
+  ]
+};
+// 상대가 연속 득점하면 작전타임을 부르는 종목 (팀당 횟수)
+const TIMEOUTS = { basketball: 2, volleyball: 2, badminton: 1, tabletennis: 1 };
+function noteRun(g, team) {
+  if (g.demo) return;
+  if (g.run && g.run.team === team) g.run.n++; else g.run = { team, n: 1 };
+  const other = g.opp(team), max = TIMEOUTS[g.sport.id];
+  g.toUsed = g.toUsed || { A: 0, B: 0 };
+  if (max && g.run.n >= 3 && g.toUsed[other] < max) {
+    g.toUsed[other]++; g.run = null;
+    g.pendingBreak = { label: '⏱ 작전타임', sub: `${g.teamName(other)} 감독이 작전타임을 요청했습니다 (${g.toUsed[other]}/${max})`, t: 5, team: other };
+  }
+  // 배드민턴: 한 팀이 먼저 11점에 닿으면 짧은 인터벌
+  if (g.sport.id === 'badminton' && !g.interval11 && g.score[team] >= 11) {
+    g.interval11 = true; g.pendingBreak = { label: '인터벌', sub: '11점 — 60초 휴식 후 계속합니다', t: 4 };
+  }
+}
+function checkBreak(g) {
+  if (g.demo) return;
+  if (g.pendingBreak && !g.ball.fly && g.sport.kind !== 'bat') { const b = g.pendingBreak; g.pendingBreak = null; startBreak(g, b); return; }
+  const list = PERIODS[g.sport.id]; if (!list) return;
+  g.perIdx = g.perIdx || 0;
+  const p = list[g.perIdx];
+  if (p && g.t / g.sport.duration >= p.at) { g.perIdx++; g.pendingBreak = null; startBreak(g, p); }
+}
+function startBreak(g, b) {
+  g.mode = 'break'; g.brk = { ...b, left: b.t };
+  g.ball.fly = null; g.holder = null; g.ball.x = 0.5; g.ball.y = 0.5; g.ball.h = 0;
+  clearRefKeys();
+  SFX.whistle(!!b.swap);
+  g.feed(`📣 ${b.label}`, 'goal');
+  // 선수들은 자기 벤치 쪽 사이드라인으로 모인다
+  for (const p of g.players) {
+    const side = p.team === 'A' ? 0.3 : 0.7;
+    p.tx = side + (p.i % 4 - 1.5) * 0.035; p.ty = -0.01 + Math.floor(p.i / 4) * 0.035;
+  }
+  const el = $('breakBanner'); el.querySelector('b').textContent = b.label; el.querySelector('span').textContent = b.sub || '';
+  el.classList.remove('hidden');
+}
+function stepBreak(g, dt) {
+  const b = g.brk;
+  b.left -= dt;
+  moveAll(g, dt, g.sport.speed || 0.2);
+  $('breakBanner').querySelector('i').textContent = Math.max(0, Math.ceil(b.left)) + '초 뒤 재개';
+  g.hype = Math.max(10, g.hype - dt * 1.2);
+  if (b.left <= 0) {
+    $('breakBanner').classList.add('hidden');
+    g.mode = 'play'; g.brk = null; g.nextInc = Math.max(g.nextInc, 3);
+    SFX.whistle(false);
+    g.kickoff(b.swap ? g.opp(g.firstServer) : (g.lastKick || 'A'));
+    g.feed(b.swap ? '후반전 시작!' : '경기 재개', '');
+  }
+}
+
 // ---------------- 뒷돈 제안 ----------------
 // 경기 진행도 0~1: 시간, 이닝, 점수 중 가장 많이 진행된 값
 function matchProgress(g) {
@@ -501,6 +569,7 @@ function answerOffer(yes) {
 function endGame(g, caught) {
   if (g.ended) return;
   g.ended = true; g.mode = 'end';
+  $('breakBanner').classList.add('hidden');
   SFX.whistle(true); setTimeout(() => SFX.whistle(true), 900); // 경기 종료 휘슬
   $('pauseBtn').classList.add('hidden'); $('soundBtn').classList.add('hidden');
   $('decision').classList.add('hidden'); $('offer').classList.add('hidden');
@@ -530,6 +599,11 @@ function endGame(g, caught) {
     <div>최종 의심도<b>${Math.round(Math.min(100, g.sus))}</b></div>
     <div>오심<b>${g.stats.wrong}회</b></div>
     <div>챙긴 돈<b>${g.money.toLocaleString()}만원${bonus ? ` (성공보수 ${bonus.toLocaleString()})` : ''}</b></div>`;
+  if (STORY.on) {
+    const lines = LIFE.recordMatch({ sport: g.sport.id, teams: g.sport.teams.slice(), score: [g.score.A, g.score.B], acc: Math.round(acc * 100), wrong: g.stats.wrong, grade, title, money: g.money, sus: Math.round(g.sus), caught: !!caught });
+    $('rStats').innerHTML += lines.map(([l, a]) => `<div>${l}<b style="color:${a >= 0 ? '#7ee787' : '#f85149'}">${a >= 0 ? '+' : ''}${fmtMoney(a)}</b></div>`).join('') + `<div>💰 재산<b>${fmtMoney(STORY.money)}</b></div>`;
+    $('againBtn').textContent = '🚗 집으로 돌아가기';
+  } else $('againBtn').textContent = '다시 하기';
   $('result').classList.remove('hidden');
 }
 
@@ -547,6 +621,7 @@ function fieldRect() {
 // 심판(나)은 공을 따라 움직인다. 네트 종목은 네트 옆 심판석, 야구는 포수 뒤.
 function refFollow(g) {
   const s = g.sport;
+  if (g.refManual) return; // 직접 움직이는 중
   g.ref.x = lerp(g.ref.x, g.ball.x + 0.03, 0.02); g.ref.y = lerp(g.ref.y, Math.min(0.95, g.ball.y + 0.15), 0.02);
   // 골라인·사이드라인 밖(골대 그물, 광고판, 농구대 받침)으로 나가지 않게 경기장 안에 둔다
   g.ref.x = Math.max(0.04, Math.min(0.96, g.ref.x)); g.ref.y = Math.max(0.05, Math.min(0.93, g.ref.y));
@@ -556,6 +631,7 @@ function refFollow(g) {
 
 function draw(now) {
   const W = cv.width, H = cv.height, t = now / 1000;
+  if (LIFE.active && V3.ok) { LIFE.render(ctx, W, H, now); return; }
   const g = G || DEMO;
   if (g) refFollow(g);
   if (V3.ok && !V3.lost) { V3.render(g, now); V3.overlay(ctx, g, W, H); return; }
@@ -664,10 +740,14 @@ function frame(now) {
       if (g.sport.kind === 'net') simNet(g, dt); else if (g.sport.kind === 'bat') simBat(g, dt); else simInvasion(g, dt);
       g.nextInc -= dt;
       if (g.nextInc <= 0) tryIncident(g);
+      if (g.mode === 'play') checkBreak(g);
       if (g.mode === 'play') maybeOffer(g);
       const s = g.sport;
       const setOver = s.winPoints && Math.max(g.score.A, g.score.B) >= s.winPoints && Math.abs(g.score.A - g.score.B) >= 2;
       if (g.t >= s.duration || setOver || (s.done && s.done(g))) endGame(g, false);
+    } else if (g.mode === 'break') stepBreak(g, dt);
+    else if (g.mode === 'prematch') {
+      if (V3.preReady || !V3.ok || V3.mode !== 'ref') { g.mode = 'play'; V3.preReady = false; SFX.whistle(true); g.feed(`${g.teamName('A')} vs ${g.teamName('B')} — 경기 시작!`, 'goal'); }
     } else if (g.mode === 'decide') {
       g.decideT -= dt; g.clueT += dt;
       if (C3.ok && !C3.lost && g.inc.draw3d) {
@@ -680,7 +760,7 @@ function frame(now) {
     for (const b of g.bubbles) b.life -= dt;
     g.bubbles = g.bubbles.filter(b => b.life > 0);
   }
-  if (!G) stepDemo(dt, now);
+  if (!G && !LIFE.active) stepDemo(dt, now);
   SFX.crowd(G ? G.hype : 0, !!(G && !G.ended && !G.paused));
   draw(now); hud();
   requestAnimationFrame(frame);
@@ -707,6 +787,7 @@ function resize() {
 function toggleCam() {
   if (!V3.ok) return;
   const m = V3.toggleMode();
+  if (m === 'tv') V3.resetRef(G); // 중계 시점으로 돌아가면 심판은 다시 공을 따라간다
   $('camBtn').textContent = m === 'ref' ? '👁 심판 시점' : '📺 중계 시점';
   $('camBtn').classList.toggle('ref', m === 'ref');
 }
@@ -725,6 +806,9 @@ function buildMenu() {
     b.onclick = () => { sportId = s.id; buildMenu(); showRules(sportId); };
     box.appendChild(b);
   }
+  const sv = STORY.hasSave();
+  $('storyCont').classList.toggle('hidden', !sv || sv.day <= 1 && !sv.last);
+  if (sv) $('storyCont').textContent = `▶ 이어하기 (${sv.day}일차)`;
 }
 function setPaused(on) {
   if (!G || G.ended) on = false;
@@ -734,7 +818,9 @@ function setPaused(on) {
   $('pauseBtn').textContent = on ? '▶ 계속' : '⏸ 멈춤';
 }
 function toMenu() {
+  $('breakBanner').classList.add('hidden');
   setPaused(false); G = null;
+  STORY.on = false; LIFE.stop();
   ['result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.add('hidden'); $('camBtn').classList.add('hidden'); $('soundBtn').classList.add('hidden');
   $('feed').innerHTML = '';
@@ -765,21 +851,32 @@ function renderBrief() {
   $('bPrev').disabled = briefPage === 0;
   $('bNext').textContent = last ? '경기 시작 ▶' : '다음 →';
 }
-function briefNext() { if (briefPage >= BRIEF_PAGES.length - 1) start(); else { briefPage++; renderBrief(); } }
+// 이야기 모드에서 심판실 브리핑을 마치면 바로 경기 대신 터널로 간다
+function beginFromBrief() { if (STORY.on && LIFE.wantsBrief()) LIFE.afterBrief(); else start(); }
+function briefNext() { if (briefPage >= BRIEF_PAGES.length - 1) beginFromBrief(); else { briefPage++; renderBrief(); } }
 
-function start() {
+function start(prematch) {
+  $('breakBanner').classList.add('hidden');
+  prematch = prematch === true;
   setPaused(false);
+  if (V3.ok) { V3.resetRef(null); V3.ctl.keys = {}; }
   DEMO = null;
   showRules(sportId);
   ['menu', 'brief', 'result', 'decision', 'offer'].forEach(id => $(id).classList.add('hidden'));
   $('pauseBtn').classList.remove('hidden');
   if (V3.ok) $('camBtn').classList.remove('hidden');
   $('soundBtn').classList.remove('hidden');
-  SFX.init(); setTimeout(() => SFX.whistle(true), 150); // 경기 시작 휘슬
+  SFX.init(); if (!prematch) setTimeout(() => SFX.whistle(true), 150); // 경기 시작 휘슬
   $('rules').classList.add('collapsed'); // 경기 중에는 접어서 경기장을 가리지 않게
   $('feed').innerHTML = '';
   G = newGame(sportId);
-  G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
+  G.hype = Math.min(100, G.hype + STORY.hypeBonus()); // 케이크 먹고 기분 좋게 출근한 날
+  if (prematch && V3.ok) {
+    // 경기 전: 선수들은 제자리에 서 있고, 심판(나)이 직접 걸어가 자리를 잡으면 휘슬
+    G.mode = 'prematch';
+    if (V3.mode !== 'ref') toggleCam();
+    G.feed('🚶 노란 표시(심판 자리)까지 걸어가면 경기가 시작됩니다', '');
+  } else G.feed(`${G.teamName('A')} vs ${G.teamName('B')} — 경기 시작!`, 'goal');
 }
 
 $('startBtn').onclick = openBrief;
@@ -788,8 +885,14 @@ $('soundBtn').onclick = toggleSound;
 $('soundBtn').textContent = SFX.on ? '🔊 소리' : '🔇 소리 끔';
 $('bNext').onclick = briefNext;
 $('bPrev').onclick = () => { if (briefPage > 0) { briefPage--; renderBrief(); } };
-$('bSkip').onclick = start;
-$('againBtn').onclick = toMenu;
+$('bSkip').onclick = beginFromBrief;
+$('againBtn').onclick = () => { if (STORY.on) LIFE.goHome(); else toMenu(); };
+$('storyNew').onclick = () => { if (!V3.ok) { alert('이야기 모드는 3D(WebGL)가 되는 브라우저에서만 할 수 있습니다. 자유 경기를 해 주세요.'); return; } SFX.init(); $('menu').classList.add('hidden'); LIFE.newStory(); };
+$('storyCont').onclick = () => { if (!V3.ok) return; SFX.init(); $('menu').classList.add('hidden'); LIFE.continueStory(); };
+$('nClose').onclick = () => LIFE.closeNews();
+$('lifeSkip').onclick = () => LIFE.skip();
+// 경기장에 도착하면 그날 종목의 브리핑부터
+LIFE.setOnArrive(sp => { sportId = sp; start(true); }); // 터널을 나오면 경기장 사이드라인에서 시작
 $('pauseBtn').onclick = () => setPaused(!(G && G.paused));
 $('camBtn').onclick = toggleCam;
 $('resumeBtn').onclick = () => setPaused(false);
@@ -807,6 +910,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (!G) return;
+  if (refKey(e, true)) return;
   if (e.key === 'v' || e.key === 'V') { toggleCam(); return; }
   if (e.key === 'm' || e.key === 'M') { toggleSound(); return; }
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { setPaused(!G.paused); return; }
@@ -817,6 +921,34 @@ addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') replay();
   }
 });
+// 심판 시점 직접 조작: WASD·방향키로 걷기, 마우스(또는 손가락)로 끌어서 둘러보기, F로 자동 시점
+const REF_KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+function clearRefKeys() { if (V3.ok && V3.ctl) V3.ctl.keys = {}; }
+function refKey(e, down) {
+  if (!V3.ok) return false;
+  if (!down) { const k = REF_KEYS[e.code]; if (k) V3.ctl.keys[k] = false; if (!e.shiftKey) V3.ctl.run = false; return !!k; }
+  if (V3.mode !== 'ref') return false;
+  V3.ctl.run = e.shiftKey;
+  if (down && e.code === 'KeyF') { V3.ctl.manualLook = false; return true; } // 공 쪽으로 한 번 고개 돌리기
+  const k = REF_KEYS[e.code];
+  if (!k) return false;
+  V3.ctl.keys[k] = down; e.preventDefault();
+  return true;
+}
+addEventListener('keyup', e => refKey(e, false));
+addEventListener('blur', clearRefKeys);
+document.addEventListener('visibilitychange', clearRefKeys);
+let lookDrag = null;
+function lookStart(x, y) { if (G && V3.ok && V3.mode === 'ref') { lookDrag = [x, y]; cv.classList.add('looking'); return true; } return false; }
+function lookMove(x, y) { if (!lookDrag) return; V3.lookDrag(x - lookDrag[0], y - lookDrag[1]); lookDrag = [x, y]; }
+function lookEnd() { lookDrag = null; cv.classList.remove('looking'); }
+cv.addEventListener('mousedown', e => { if (lookStart(e.clientX, e.clientY)) e.preventDefault(); });
+addEventListener('mousemove', e => { if (lookDrag && e.buttons === 0) { lookEnd(); return; } lookMove(e.clientX, e.clientY); });
+addEventListener('mouseup', lookEnd);
+cv.addEventListener('contextmenu', e => { if (G && V3.mode === 'ref') e.preventDefault(); });
+cv.addEventListener('touchstart', e => { const t = e.touches[0]; if (t && lookStart(t.clientX, t.clientY)) e.preventDefault(); }, { passive: false });
+cv.addEventListener('touchmove', e => { const t = e.touches[0]; if (t && lookDrag) { lookMove(t.clientX, t.clientY); e.preventDefault(); } }, { passive: false });
+cv.addEventListener('touchend', lookEnd);
 addEventListener('resize', resize);
 V3.init();
 C3.init(); document.body.classList.toggle('c3', C3.ok);

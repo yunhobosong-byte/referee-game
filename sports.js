@@ -27,7 +27,7 @@ const SPORTS = {
     shootRange: 0.22, shotProb: 0.22, shotPoints: 1, passTime: [0.7, 1.5], speed: 0.16,
     grass: ['#2f7d32', '#2a7230'], lineColor: 'rgba(255,255,255,.85)',
     duration: 150,
-    clock(f) { const m = Math.floor(f * 90); return String(m).padStart(2, '0') + "'"; },
+    clock(f) { const m = Math.floor(f * 90); return (f < 0.5 ? '전반 ' : '후반 ') + String(m).padStart(2, '0') + "'"; },
     goalBox(team) { return team === 'A' ? { x0: 0.84, x1: 1, y0: 0.21, y1: 0.79 } : { x0: 0, x1: 0.16, y0: 0.21, y1: 0.79 }; },
     drawField(ctx, P, r) {
       for (let i = 0; i < 10; i++) {

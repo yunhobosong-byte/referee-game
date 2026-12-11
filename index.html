@@ -31,6 +31,7 @@
     <canvas id="field3d"></canvas>
     <canvas id="field"></canvas>
     <div id="feed"></div>
+    <div id="breakBanner" class="hidden"><b></b><span></span><i></i></div>
 
     <section id="rules" class="panel">
       <button id="rulesToggle" title="규칙 접기/펴기">경기 규칙 <span id="rulesSport"></span><i>▾</i></button>
@@ -63,11 +64,15 @@
     <section id="menu" class="overlay">
       <div class="card">
         <h1>심판</h1>
-        <p class="sub">선수들은 AI가 뜁니다. 당신은 판정만 합니다.<br>공정하면 관중이 지루해하고, 한쪽 편을 들면 경기가 뜨거워지지만 들킬 수 있습니다.</p>
-        <h3>종목 선택</h3>
+        <p class="sub">신입 심판 한결의 하루. 집에서 일어나 차를 몰고 그날 배정된 경기장으로 가서 휘슬을 분다.<br>밤에는 집에 돌아와 잠들고, 다음 날 아침 뉴스에서 내 판정 이야기를 듣는다.</p>
+        <div class="storyRow">
+          <button id="storyNew" class="primary">📖 이야기 시작 (1일차)</button>
+          <button id="storyCont" class="hidden">▶ 이어하기</button>
+        </div>
+        <h3>자유 경기 · 종목만 골라 바로 심판 보기</h3>
         <div id="sportPick"></div>
-        <button id="startBtn" class="primary">경기 시작</button>
-        <p class="hint">판정: 숫자 키 1·2·3 · 비디오 판독: R · 카메라 시점: V · 소리: M · 규칙은 왼쪽 아래에서 확인하세요</p>
+        <button id="startBtn">자유 경기 시작</button>
+        <p class="hint">판정: 숫자 키 1·2·3 · 비디오 판독: R · 카메라 시점: V (심판 시점에서는 WASD 이동·마우스 드래그로 둘러보기, F 공 쪽 보기) · 소리: M · 규칙은 왼쪽 아래에서 확인하세요</p>
       </div>
     </section>
 
@@ -83,6 +88,28 @@
         </div>
       </div>
     </section>
+
+    <section id="news" class="overlay hidden">
+      <div class="tvbox">
+        <div class="tvtop"><span id="nTag" class="ntag"></span><b>📺 아침 스포츠 뉴스</b><span id="nDay"></span></div>
+        <h2 id="nHead"></h2>
+        <p id="nBody"></p>
+        <p id="nStats" class="nstats"></p>
+        <div id="nToday" class="ntoday"></div>
+        <div class="ticker"><span id="nTicker"></span></div>
+        <button id="nClose" class="primary">TV 끄기 (E)</button>
+      </div>
+    </section>
+
+    <section id="storyCard" class="overlay hidden">
+      <div class="card">
+        <h1 id="sTitle"></h1>
+        <p id="sText" class="sub storytext"></p>
+        <div id="sBtns" class="storyRow"></div>
+      </div>
+    </section>
+
+    <button id="lifeSkip" class="hidden" title="이 이동 과정을 건너뜁니다">⏩ 건너뛰기</button>
 
     <section id="pause" class="overlay hidden">
       <div class="card">
@@ -116,10 +143,12 @@
 <script src="arena.js"></script>
 <script src="fig3d.js"></script>
 <script src="view3d.js"></script>
+<script src="venue3d.js"></script>
 <script src="clue3d.js"></script>
 <script src="scenes3d.js"></script>
 <script src="stage.js"></script>
 <script src="sfx.js"></script>
+<script src="life3d.js"></script>
 <script src="referee.js"></script>
 </body>
 </html>
