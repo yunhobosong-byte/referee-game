@@ -158,7 +158,9 @@ body.is3d #field { cursor: default; }
 .storyRow { display: flex; gap: 10px; justify-content: center; margin: 6px 0 18px; flex-wrap: wrap; }
 .storyRow button:not(.primary) { background: #21262d; color: #e6edf3; border: 1px solid #30363d; padding: 11px 24px; font-size: 15px; }
 #startBtn { background: #21262d; color: #e6edf3; border: 1px solid #30363d; padding: 9px 26px; }
-.storytext { white-space: pre-line; text-align: left; }
+.storytext { white-space: pre-line; text-align: left; max-height: 44vh; overflow-y: auto; }
+#storyCard .card { max-height: 94vh; overflow-y: auto; }
+#sBtns:has(button:nth-child(7)) button { padding: 7px 12px; font-size: 13px; }
 body.life #scoreboard, body.life #meters, body.life #rules, body.life #feed { display: none; }
 body.life #field { cursor: grab; }
 #lifeSkip { position: absolute; top: 12px; right: 12px; z-index: 4; background: rgba(13,17,23,.8); color: #e6edf3; border: 1px solid #30363d; padding: 7px 14px; }

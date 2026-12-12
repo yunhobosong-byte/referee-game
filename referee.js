@@ -551,7 +551,7 @@ function maybeOffer(g) {
   g.offer = { team, ...b };
   g.mode = 'offer';
   const twist = taken ? `<br><small>(이미 ${g.teamName(taken)} 돈을 받았다. 양쪽에서 다 받으면 둘 중 한 팀은 반드시 진다.)</small>` : '';
-  $('offerText').innerHTML = `작전타임 중 복도에서 <b>${g.teamName(team)}</b> 관계자가 봉투를 내민다.<br>"착수금 <b>${b.advance.toLocaleString()}만원</b>. 우리가 이기면 <b>${b.amount.toLocaleString()}만원</b> 더 드리죠."${twist}`;
+  $('offerText').innerHTML = `작전타임 중 복도에서 <b>${g.teamName(team)}</b> 관계자가 봉투를 내민다.<br>"착수금 <b>${fmtMoney(b.advance)}</b>. 우리가 이기면 <b>${fmtMoney(b.amount)}</b> 더 드리죠."${twist}`;
   $('offer').classList.remove('hidden');
 }
 function answerOffer(yes) {
@@ -598,7 +598,7 @@ function endGame(g, caught) {
     <div>평균 관중 열기<b>${Math.round(hypeAvg)}</b></div>
     <div>최종 의심도<b>${Math.round(Math.min(100, g.sus))}</b></div>
     <div>오심<b>${g.stats.wrong}회</b></div>
-    <div>챙긴 돈<b>${g.money.toLocaleString()}만원${bonus ? ` (성공보수 ${bonus.toLocaleString()})` : ''}</b></div>`;
+    <div>챙긴 돈<b>${fmtMoney(g.money)}${bonus ? ` (성공보수 ${fmtMoney(bonus)})` : ''}</b></div>`;
   if (STORY.on) {
     const lines = LIFE.recordMatch({ sport: g.sport.id, teams: g.sport.teams.slice(), score: [g.score.A, g.score.B], acc: Math.round(acc * 100), wrong: g.stats.wrong, grade, title, money: g.money, sus: Math.round(g.sus), caught: !!caught });
     $('rStats').innerHTML += lines.map(([l, a]) => `<div>${l}<b style="color:${a >= 0 ? '#7ee787' : '#f85149'}">${a >= 0 ? '+' : ''}${fmtMoney(a)}</b></div>`).join('') + `<div>💰 재산<b>${fmtMoney(STORY.money)}</b></div>`;
@@ -715,7 +715,7 @@ function hud() {
   $('mAcc').style.width = (acc === null ? 0 : acc * 100) + '%'; $('vAcc').textContent = acc === null ? '-' : Math.round(acc * 100) + '%';
   $('mHype').style.width = g.hype + '%'; $('vHype').textContent = Math.round(g.hype);
   $('mSus').style.width = Math.min(100, g.sus) + '%'; $('vSus').textContent = Math.round(Math.min(100, g.sus));
-  $('vMoney').textContent = g.money.toLocaleString() + '만원';
+  $('vMoney').textContent = fmtMoney(g.money);
   if (g.mode === 'decide') {
     $('dTimer').textContent = Math.ceil(g.decideT) + '초';
     $('dTimer').classList.toggle('low', g.decideT < 3);
