@@ -1202,7 +1202,7 @@ const LIFE = (() => {
     const wood = M(0x92400e, 0.6), dark = M(0x334155, 0.5), white = M(0xf1f5f9, 0.5);
     for (const id in SHOPS) {
       const S = SHOPS[id], F = shopFrame(S), T = 0.25, cx = (S.x0 + S.x1) / 2, cz = (S.z0 + S.z1) / 2, WX = S.x1 - S.x0, DZ = S.z1 - S.z0;
-      const wallM = M(0xcfd4dc, 0.9), glassM = M(0x9cc3e6, 0.1, { transparent: true, opacity: 0.45, metalness: 0.3 });
+      const wallM = M(0xcfd4dc, 0.9), glassM = M(0x5f7f99, 0.08, { transparent: true, opacity: 0.62, metalness: 0.5 }), frameM = M(0x374151, 0.5, { metalness: 0.4 });
       const seg = (x0, z0, x1, z1, m, y0, y1, solid) => {
         const w = Math.abs(x1 - x0) || T, d = Math.abs(z1 - z0) || T;
         box(w, y1 - y0, d, m, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -1213,9 +1213,19 @@ const LIFE = (() => {
       for (const sd in walls) {
         const [a0, b0, a1, b1] = walls[sd];
         if (sd !== S.door) { seg(a0, b0, a1, b1, wallM, 0, S.h, true); continue; }
-        const g0 = S.doorAt - 1.5, g1 = S.doorAt + 1.5, gh = S.h * 0.62;
-        if (a0 !== a1) { seg(a0, b0, g0, b1, glassM, 0, gh, true); seg(g1, b0, a1, b1, glassM, 0, gh, true); }
-        else { seg(a0, b0, a1, g0, glassM, 0, gh, true); seg(a0, g1, a1, b1, glassM, 0, gh, true); }
+        // 문 양옆: 아래는 벽(0.9m), 가운데는 창틀 있는 창문, 위는 벽. 문(폭 3m)만 뚫려 있다
+        const g0 = S.doorAt - 1.5, g1 = S.doorAt + 1.5, gh = S.h * 0.62, sill = 0.9;
+        const pieces = a0 !== a1 ? [[a0, b0, g0, b1], [g1, b0, a1, b1]] : [[a0, b0, a1, g0], [a0, g1, a1, b1]];
+        for (const [p0, q0, p1, q1] of pieces) {
+          seg(p0, q0, p1, q1, wallM, 0, sill, true);
+          seg(p0, q0, p1, q1, glassM, sill, gh, false);
+          // 세로 창틀 (1.6m 간격) + 위아래 가로 창틀
+          const len = Math.hypot(p1 - p0, q1 - q0), n = Math.max(1, Math.round(len / 1.6));
+          for (let k = 0; k <= n; k++) { const t = k / n, x = p0 + (p1 - p0) * t, z = q0 + (q1 - q0) * t; box(0.12, gh - sill, 0.12, frameM, x, (sill + gh) / 2, z); }
+          seg(p0, q0, p1, q1, frameM, sill - 0.02, sill + 0.06, false); seg(p0, q0, p1, q1, frameM, gh - 0.06, gh + 0.02, false);
+        }
+        // 문틀
+        for (const t of [g0, g1]) { const x = a0 !== a1 ? t : a0, z = a0 !== a1 ? b0 : t; box(0.16, gh, 0.16, frameM, x, gh / 2, z); }
         seg(a0, b0, a1, b1, wallM, gh, S.h, false);
       }
       box(WX + 0.6, 0.3, DZ + 0.6, M(0x6b7280, 0.8), cx, S.h + 0.15, cz);
@@ -2667,7 +2677,7 @@ const LIFE = (() => {
   L.newStory = function () { STORY.reset(); STORY.on = true; applyTeams('kr'); intro(); };
   L.continueStory = function () { STORY.load(); STORY.on = true; applyTeams(STORY.country || 'kr'); morning(); };
   function intro() {
-    showCard('심판 : 첫 출근', `오늘은 ${STORY.NAME}가 프로 심판으로 처음 경기를 맡는 날이다. 알람이 울린다. 일어나서 차를 타고 경기장으로 가자.\n\n집 안: WASD·방향키로 걷기, 마우스로 끌어서 둘러보기, E로 상호작용\n운전: W 가속 · S 브레이크/후진 · A·D 핸들`, [['일어나기', morning]]);
+    showCard('심판 : 첫 출근', `오늘은 ${STORY.NAME}이 프로 심판으로 처음 경기를 맡는 날이다. 알람이 울린다. 일어나서 차를 타고 경기장으로 가자.\n\n집 안: WASD·방향키로 걷기, 마우스로 끌어서 둘러보기, E로 상호작용\n운전: W 가속 · S 브레이크/후진 · A·D 핸들`, [['일어나기', morning]]);
   }
   L.setOnArrive = fn => { onArrive = fn; };
   L.stop = function () { applyTeams('kr'); L.active = false; document.body.classList.remove('life'); setSkip(false); SFX.engine(0, false); $('news').classList.add('hidden'); $('storyCard').classList.add('hidden'); };
