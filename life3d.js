@@ -580,16 +580,16 @@ const LIFE = (() => {
     // 기어 레버 콘솔
     box(0.28, 0.25, 0.9, dk2, -0.02, E - 0.85, 0.1, dash);
     // 핸들 (돌아간다) + 두 손과 팔뚝 (핸들과 같이 돈다)
-    const wg = new THREE.Group(); wg.position.set(DX, E - 0.36, 0.42); wg.rotation.x = -0.42; dash.add(wg);
+    const wg = new THREE.Group(); wg.position.set(DX, E - 0.3, 0.46); wg.rotation.x = -0.42; dash.add(wg);
     const rimW = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.024, 10, 36), M(0x111111, 0.55)); wg.add(rimW);
     const hubW = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.05, 20), M(0x1f2937, 0.4)); hubW.rotation.x = Math.PI / 2; wg.add(hubW);
     box(0.05, 0.02, 0.006, M(0xcbd5e1, 0.2, { metalness: 0.9 }), 0, 0, -0.03, wg);
     for (const a of [Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, Math.PI]) { const sp = box(0.16, 0.035, 0.025, M(0x1f2937, 0.5), Math.cos(a + Math.PI / 2) * 0.1, Math.sin(a + Math.PI / 2) * 0.1, 0, wg); sp.rotation.z = a + Math.PI / 2; }
     const skin = M(0xe0b18e, 0.75), sleeve = M(0x1e293b, 0.85);
     for (const sx of [-1, 1]) {
-      const a = sx > 0 ? -0.55 : Math.PI + 0.55; // 10시·2시 방향을 잡는다
+      const a = sx > 0 ? 0.6 : Math.PI - 0.6; // 10시·2시 방향을 잡는다
       const hx = Math.cos(a) * 0.185, hy = Math.sin(a) * 0.185;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), skin); hand.scale.set(0.9, 1.25, 0.8); hand.position.set(hx, hy, -0.025); wg.add(hand);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), skin); hand.scale.set(1.05, 1.35, 0.9); hand.position.set(hx, hy, -0.025); wg.add(hand);
       const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8), skin); thumb.position.set(hx - sx * 0.035, hy + 0.01, -0.04); thumb.rotation.z = sx * 0.9; wg.add(thumb);
       // 팔뚝: 손에서 몸 쪽(아래·뒤)으로
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.42, 10), skin); arm.position.set(hx, hy - 0.15, -0.17); arm.rotation.set(0.85, 0, 0); wg.add(arm);
@@ -604,6 +604,7 @@ const LIFE = (() => {
     box(0.06, 0.32, 1.3, soft, -0.9, E - 0.58, -0.05, dash);
     // 바깥 사이드미러 (창 밖으로 보이게)
     for (const sx of [-1, 1]) { box(0.22, 0.14, 0.1, M(spec.col, 0.3, { metalness: 0.5 }), sx * 1.08, E - 0.25, 0.55, dash); box(0.19, 0.11, 0.01, M(0x9ca3af, 0.02, { metalness: 1 }), sx * 1.08, E - 0.25, 0.495, dash); }
+    const hoodP = box(1.7, 0.05, 1.7, M(spec.col, 0.35, { metalness: 0.4 }), 0, dTop - 0.16, 2.05, dash); hoodP.rotation.x = 0.1;
     dash.visible = false; W3.dash = dash; W3.wheel = wg;
     if (old) { g.position.copy(old.position); g.rotation.copy(old.rotation); scene.remove(old); }
     carMesh = g;
@@ -739,7 +740,7 @@ const LIFE = (() => {
   // 건물을 짓지 않을 자리 (집, 편의점, 마트)
   const RESERVED = [[-82, -50, -8, 18], [118, 182, -62, 0], [76, 98, 34, 76], [194, 228, -48, -22], [334, 360, 239, 262], [-66, -46, 30, 47],
     [38, 136, 98, 122], [182, 262, 96, 116], [180, 262, 124, 145], [195, 235, 150, 190], // 먹자골목, 하늘타워
-    [-46, -24, 31, 49], [8, 48, 31, 59], [48, 74, 31, 51], [-18, 0, 31, 50], [-158, -108, -48, 16], // 부동산, 자동차 대리점, 서킷 입구, 공항
+    [-46, -24, 31, 49], [8, 48, 31, 59], [45, 62, 31, 51], [-18, 0, 31, 50], [-158, -108, -48, 16], // 부동산, 자동차 대리점, 서킷 입구, 공항
     [23, 33, 6, 18], [72, 84, 133, 145], [144, 156, 107, 119], [180, 192, -56, -44], [399, 411, 251, 263]]; // 지하철역
   const RESERVED_N = RESERVED.length; // 해외 광장 자리는 다시 지을 때마다 새로 정한다
   const reserved = (x, z, r) => RESERVED.some(q => x > q[0] - r && x < q[1] + r && z > q[2] - r && z < q[3] + r);
@@ -1377,7 +1378,7 @@ const LIFE = (() => {
     burger: { name: '버거 스테이션', icon: '🍔', x0: 224, x1: 238, z0: 128, z1: 139, h: 4, door: 'n', doorAt: 228, col: '#facc15', col2: '#b91c1c', food: true },
     bubble: { name: '버블티 하우스', icon: '🧋', x0: 246, x1: 258, z0: 127, z1: 137, h: 3.8, door: 'n', doorAt: 250, col: '#a855f7', col2: '#fbcfe8', food: true },
     // 부동산과 자동차 대리점 (큰길 북쪽, 집 근처)
-    elec: { name: '빛나 전자', icon: '📺', x0: 52, x1: 70, z0: 35, z1: 47, h: 4.5, door: 'n', doorAt: 61, col: '#1e293b', col2: '#38bdf8' },
+    elec: { name: '빛나 전자', icon: '📺', x0: 46, x1: 60, z0: 35, z1: 47, h: 4.5, door: 'n', doorAt: 53, col: '#1e293b', col2: '#38bdf8' },
     realty: { name: '든든 부동산', icon: '🏠', x0: -42, x1: -28, z0: 35, z1: 45, h: 3.8, door: 'n', doorAt: -35, col: '#1d4ed8', col2: '#fbbf24' },
     dealer: { name: '달려 모터스', icon: '🚗', x0: 12, x1: 44, z0: 35, z1: 55, h: 6.5, door: 'n', doorAt: 28, col: '#111827', col2: '#ef4444' },
     // 국제공항 (큰길 서쪽 끝)
@@ -1545,12 +1546,12 @@ const LIFE = (() => {
       } else if (id === 'elec') {
         // 안쪽 벽 가득 TV, 냉장고·세탁기 진열, 가운데 소형 가전 매대
         const scrT = canvasTex(256, 144, (x, w, h) => { const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#0ea5e9'); gr.addColorStop(0.5, '#a855f7'); gr.addColorStop(1, '#f97316'); x.fillStyle = gr; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(255,255,255,.85)'; x.font = 'bold 30px sans-serif'; x.textAlign = 'center'; x.fillText('8K ULTRA', w / 2, h / 2 + 10); });
-        for (let i = 0; i < 4; i++) { F.lbox(2.6, 1.5, 0.08, M(0x111111, 0.3), F.u0 + 2.5 + i * 3.4, 2.1, F.D - 0.3); F.lbox(2.45, 1.38, 0.02, M(0xffffff, 0.5, { map: scrT, emissive: 0xffffff, emissiveMap: scrT, emissiveIntensity: 0.6 }), F.u0 + 2.5 + i * 3.4, 2.1, F.D - 0.36); }
+        for (let i = 0; i < 4; i++) { F.lbox(2.6, 1.5, 0.08, M(0x111111, 0.3), F.u0 + 2.2 + i * 3.15, 2.1, F.D - 0.3); F.lbox(2.45, 1.38, 0.02, M(0xffffff, 0.5, { map: scrT, emissive: 0xffffff, emissiveMap: scrT, emissiveIntensity: 0.6 }), F.u0 + 2.2 + i * 3.15, 2.1, F.D - 0.36); }
         for (let i = 0; i < 4; i++) F.lbox(0.9, 1.9, 0.8, M(i % 2 ? 0xcbd5e1 : 0xf8fafc, 0.3, { metalness: 0.5 }), F.u0 + F.W - 0.8, 0.95, 2.5 + i * 1.6, true);
         for (let i = 0; i < 3; i++) { F.lbox(0.7, 0.9, 0.7, M(0xf8fafc, 0.4), F.u0 + 0.8, 0.45, 5 + i * 1.3, true); F.lbox(0.4, 0.02, 0.4, M(0x334155, 0.2, { metalness: 0.6 }), F.u0 + 0.8, 0.91, 5 + i * 1.3); }
         F.lbox(5, 0.9, 1.2, M(0x1e293b, 0.5), F.u0 + F.W / 2, 0.45, 6.5, true);
         for (let i = 0; i < 6; i++) F.lbox(0.4, 0.3 + (i % 3) * 0.12, 0.35, M([0xf8fafc, 0x111111, 0x94a3b8][i % 3], 0.4), F.u0 + F.W / 2 - 2 + i * 0.8, 1.05, 6.5);
-        shoppers.push([F.P(F.u0 + 5, 3), F.P(F.u0 + 13, 9)]);
+        shoppers.push([F.P(F.u0 + 4, 3), F.P(F.u0 + 10, 9)]);
       }
     }
     // 편의점 앞 작은 주차 공간
@@ -3202,7 +3203,7 @@ const LIFE = (() => {
       const ex = C.x + lx * cy + lz * sy, ez = C.z - lx * sy + lz * cy;
       const yaw = C.yaw + L.fpYaw, cp = Math.cos(L.fpPitch);
       cam.position.set(ex, ly, ez);
-      cam.lookAt(ex + Math.sin(yaw) * cp, ly + Math.sin(L.fpPitch) - 0.17, ez + Math.cos(yaw) * cp);
+      cam.lookAt(ex + Math.sin(yaw) * cp, ly + Math.sin(L.fpPitch) - 0.2, ez + Math.cos(yaw) * cp);
       cam.fov = 72;
       camSnap = true;
     } else {
@@ -3232,6 +3233,8 @@ const LIFE = (() => {
     if (L.mode === 'walk') SFX.engine(0, false);
     carMesh.position.set(C.x, 0, C.z); carMesh.rotation.y = C.yaw;
     W3.dash.visible = L.mode === 'car' && !!L.fp; W3.wheel.rotation.z = -C.steer * 2.2;
+    // 운전석 시점에서는 바깥 차체를 숨긴다 (차체가 계기판·손을 가리지 않게). 보닛은 dash 안의 따로 만든 판이 보여 준다
+    if (carMesh) for (const ch of carMesh.children) if (ch !== W3.dash) ch.visible = !W3.dash.visible;
     if (W3.dash.visible && W3.gauge) drawGauge();
     if (!drag && L.fp) { L.fpYaw *= 1 - Math.min(1, dt * 1.5); L.fpPitch *= 1 - Math.min(1, dt * 1.5); }
     stepTraffic(blocked ? 0 : dt, now / 1000);
